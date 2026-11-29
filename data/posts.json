@@ -762,5 +762,60 @@
     "type": "cancellation",
     "status": "processed",
     "media": []
+  },
+  {
+    "source": "x",
+    "post_id": "csv-8bcc6f7de7204e01f09f2b3e17ad9b9baf448453135f0ae906df0865b1318379",
+    "member_id": "koyuki_teraz",
+    "source_url": "https://x.com/Koyuki_TeRaz/status/2127045500776104210",
+    "published_at": "2026-11-30T01:17:47+08:00",
+    "processed_at": "2026-11-29T17:21:34+00:00",
+    "type": "weekly_schedule",
+    "status": "processed",
+    "media": []
+  },
+  {
+    "source": "x",
+    "post_id": "csv-bfb0ce4a6d6429bbcbf25dd707e2225444dd8951da4a988b8c3e7d972488a06d",
+    "member_id": "ichii_aetris",
+    "source_url": "https://x.com/Ichii_Aetris/status/2127067865358692486",
+    "published_at": "2026-11-30T01:17:47+08:00",
+    "processed_at": "2026-11-29T17:21:34+00:00",
+    "type": "weekly_schedule",
+    "status": "processed",
+    "media": []
+  },
+  {
+    "source": "x",
+    "post_id": "csv-6baf106925463af58ebbed90bd18a47b1ee9dda78411f2712684c87fe8ca8615",
+    "member_id": "hitomi_teraz",
+    "source_url": "https://x.com/Hitomi_TeRaz/status/2127062256764809610",
+    "published_at": "2026-11-30T01:17:47+08:00",
+    "processed_at": "2026-11-29T17:21:34+00:00",
+    "type": "weekly_schedule",
+    "status": "processed",
+    "media": []
+  },
+  {
+    "source": "x",
+    "post_id": "csv-f545b7d31566f938b80ce0bbec998b497c15c2d847ffd929b02dbb255681fbd8",
+    "member_id": "iseri_aetris",
+    "source_url": "https://x.com/Iseri_Aetris/status/2127060583619191081",
+    "published_at": "2026-11-30T01:17:47+08:00",
+    "processed_at": "2026-11-29T17:21:34+00:00",
+    "type": "weekly_schedule",
+    "status": "processed",
+    "media": []
+  },
+  {
+    "source": "x",
+    "post_id": "csv-440d7ace92bf9b8296b44facd0b0cc8ce92631c2599a40516b9d2f7aed198459",
+    "member_id": "kirali_neon",
+    "source_url": "https://x.com/Kirali_Neon/status/2126947007021634013",
+    "published_at": "2026-11-30T01:17:47+08:00",
+    "processed_at": "2026-11-29T17:21:34+00:00",
+    "type": "weekly_schedule",
+    "status": "processed",
+    "media": []
   }
 ]
