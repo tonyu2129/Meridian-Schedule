@@ -6,7 +6,7 @@
 
 目前主流程：ChatGPT 將行程寫入 Google Sheet `schedule_ingestion`，GitHub Actions 每小時透過 Publish to Web 公開 CSV 讀取、驗證、去重及合併，有實際資料差異才提交並更新 Pages。GitHub 端不使用 Google Sheets API、Service Account、OAuth、X API 或 OpenAI API，也不回寫 Sheet；未新增正式環境相依套件。
 
-ChatGPT 排程每次先讀取 GitHub `main` 的 [排程規則](docs/schedule-rules.md)，再依 [任務提示](docs/chatgpt-task.md) 同步週表。規則由 Git 維護，Google Sheet 保存待匯入的行程資料。
+ChatGPT 排程每次先讀取 GitHub `main` 的 [排程規則](docs/schedule-rules.md)，再依 [任務提示](docs/chatgpt-task.md) 從啟用成員的 Nitter RSS 找官方貼文，判讀週表圖片後同步行程。規則由 Git 維護，Google Sheet 保存待匯入的行程資料。
 
 公開 CSV 設定與離線範例見 [匯入操作手冊](docs/ingestion.md)。匯入 workflow 使用 Repository Variable `SCHEDULE_CSV_URL` 與內建 `GITHUB_TOKEN`。
 
@@ -16,7 +16,8 @@ ChatGPT 排程每次先讀取 GitHub `main` 的 [排程規則](docs/schedule-rul
 
 ```mermaid
 flowchart LR
-    ChatGPT[ChatGPT 搜尋與圖片理解] --> Sheets[Google Sheet schedule_ingestion]
+    RSS[Nitter RSS] --> ChatGPT[ChatGPT 讀取貼文與判讀圖片]
+    ChatGPT --> Sheets[Google Sheet schedule_ingestion]
     Sheets --> CSV[Publish to Web 公開 CSV]
     CSV --> Actions[GitHub Actions 每小時讀取]
     Local[本機 CSV] --> Importer[CSV 驗證與格式正規化]
@@ -142,7 +143,7 @@ Python 測試涵蓋事件狀態、時間配對驗證、取消／延期／恢復�
 ## 尚待上線驗證
 
 1. 建立 `schedule_ingestion`，發布為公開 CSV；只存放公開行程資訊。
-2. 依 [ChatGPT 排程任務設定](docs/chatgpt-task.md) 驗證規則讀取、週表擷取及 Sheet 寫入，再安排每小時執行。
+2. 依 [ChatGPT 排程任務設定](docs/chatgpt-task.md) 驗證規則、RSS 與圖片讀取及測試 Sheet 寫入，再切換每小時執行的正式任務。
 3. 設定 Repository Variable `SCHEDULE_CSV_URL`、確認內建 Token 的資料寫入權限並啟用 Pages，手動執行 `Process ingestion` 驗證 CSV → JSON → Pages。
 4. 使用相同 CSV 再跑一次，確認沒有額外 commit；測試錯誤單列及 CSV 無法下載時保留原資料。
 

@@ -8,14 +8,14 @@
 
 系統需能：
 
-1. 由外部 ChatGPT 依排程規則辨識官方週表，新增或更新可確認的行程，將疑義交人工確認。
+1. 由外部 ChatGPT 從 Nitter RSS 找官方貼文，依排程規則新增或更新可確認的行程，將疑義交人工確認。
 2. 理解文字與週表圖片，將可確認資訊寫成固定欄位。
 3. 由程式驗證、正規化、去重及合併，維護正式 JSON 與修改歷史。
 4. 在 GitHub Actions 有實際資料差異時提交資料，再由 GitHub Pages 發布靜態網站。
 5. 保留來源、事件 ID 與 Revision；單筆資訊不確定或外部來源失效時保留既有正式資料。
 6. 核心流程不以 X API、OpenAI API、Google Sheets API 或 Raspberry Pi 為必要條件。
 
-目前接受小時級同步，不要求秒級通知。整體新鮮度取決於來源發現、Sheet 發布與 Actions 執行，不保證每篇公告都能被搜尋到。
+目前接受小時級同步，不要求秒級通知。整體新鮮度取決於 RSS 更新、Sheet 發布與 Actions 執行，不保證能找到每篇公告。
 
 ## 2. 範圍與非目標
 
@@ -37,7 +37,7 @@
 | --- | --- |
 | 正式資料來源 | Git repository 的 `data/*.json` 為準；Sheet、ChatGPT 對話與本機 CSV 都是輸入或暫存資料 |
 | AI 理解、程式決定修改 | AI 寫入暫存欄位；程式執行固定驗證及合併，不授予來源文字／圖片修改程式或執行命令的權限 |
-| 發現可能不完整、處理必須可重現 | 搜尋不到不代表取消、休息或事件不存在；日期推算不依本次執行日漂移 |
+| 發現可能不完整、處理必須可重現 | 未讀到公告時保留既有行程；日期推算不依本次執行日漂移 |
 | 穩定 identity | 同一邏輯事件永遠沿用原 ID，日期、時間、狀態、標題、平台或來源修正均不重編 |
 | 失敗保留資料 | 下載／結構／交易失敗保留既有資料；單列錯誤略過，不妨礙其他有效列 |
 | 冪等 | 相同有效輸入重跑不改時間戳、不新增歷史、備份或無意義 commit |
@@ -50,7 +50,10 @@
 
 ```mermaid
 flowchart TD
-    Source[官方公開貼文與週表圖片] --> Discovery[外部 ChatGPT 或人工擷取]
+    Source[官方公開貼文與週表圖片] --> RSS[Nitter RSS]
+    RSS --> Discovery[外部 ChatGPT 擷取與判讀]
+    Source --> Manual[人工整理]
+    Manual --> Sheet
     Discovery --> Sheet[Google Sheet schedule_ingestion]
     Sheet --> CSV[Publish to Web 公開 CSV]
     CSV --> Actions[GitHub Actions 每小時匯入]
@@ -66,7 +69,7 @@ flowchart TD
 
 | 元件 | 責任 |
 | --- | --- |
-| 外部 ChatGPT／人工 | ChatGPT 讀取 GitHub 最新排程規則、理解官方週表並同步 Sheet，人工處理疑義；能力與排程須在實際環境驗證 |
+| 外部 ChatGPT／人工 | ChatGPT 讀取 GitHub 最新排程規則及啟用成員的 Nitter RSS，判讀官方週表並同步 Sheet；人工處理疑義 |
 | Google Sheet | 公開 ingestion buffer 與人工作業介面；不當作網站資料庫 |
 | CSV importer | 下載／讀檔、欄位驗證、正規化、依 ID 合併、防重複、來源／Revision／receipt 維護 |
 | 共用 storage／validation | 資料關聯、檔案鎖、備份、交易失敗回復及中斷復原 |
@@ -204,7 +207,7 @@ JSON Schema 使用 Draft 2020-12 格式。實際驗證器只支援專案現用�
 
 ## 7. 外部發現與 Sheet 寫入
 
-外部 ChatGPT 作業依 [提示範本](docs/chatgpt-task.md) 設定，建議每小時執行。每次以 GitHub `main` 最新的 [排程規則](docs/schedule-rules.md) 判定來源、欄位、去重、更新、寫入驗證與錯誤處理。匯入器收到 CSV 後依第 8 至 13 節驗證及合併。
+外部 ChatGPT 作業依 [提示範本](docs/chatgpt-task.md) 設定，建議每小時執行。每次以 GitHub `main` 最新的 [排程規則](docs/schedule-rules.md) 讀取 RSS、判定貼文與附圖、去重、更新及回讀。行程來源保存官方 X 貼文網址。匯入器收到 CSV 後依第 8 至 13 節驗證及合併。
 
 Google Sheet 主表名稱為 `schedule_ingestion`。建議 ID、日期、時間、URL 與時間戳欄設純文字。
 
@@ -395,7 +398,7 @@ Pages 使用 `workflow_run` 銜接成功匯入，處理內建 `GITHUB_TOKEN` 資
 - 勾選全選會選取全部啟用成員，取消全選會清空；逐人選滿時自動勾選全選，未選滿則取消。成員清單為唯一選取依據，團體與全選由此推算，不影響事件狀態勾選。全部取消時不顯示事件，提示「請至少勾選一位 VTuber。」
 - 第一次開啟預設全選，之後以獨立 `localStorage` 項目 `meridian-members` 保存成員 ID 陣列，包含全部取消。恢復時忽略已移除或停用的 ID，新成員預設不勾選；儲存格式損壞時回到全選，儲存遭封鎖仍可於本次瀏覽使用。
 - 行程依日期、時間、ID 排序，無時間者排該日最後；取消與延期保留在行程中，由狀態篩選控制顯示。
-- 空日、無符合資料、載入失敗須有明確訊息；顯示的最後更新來自 schedule 時間戳，不代表最近成功搜尋時間。
+- 空日、無符合資料、載入失敗須有明確訊息。網站顯示的最後更新使用 schedule 時間戳，來源檢查進度以排程任務回報為準。
 
 ### 16.2 狀態及時間顯示
 
@@ -458,6 +461,7 @@ CSV CLI 成功回傳 JSON：`result`、`rows`、`imported`、`duplicates`、`inv
 | 鎖衝突／未完成交易 | 停止；等待其他程序或先 recover，不繞過保護 |
 | 寫入失敗 | 回復整批原始資料與 receipt；強制中止後先 recover |
 | CSV push 失敗 | workflow 失敗，下次從最新 main 重新匯入 |
+| RSS 無法讀取或涵蓋不足 | 回報受影響帳號，保留上次完整成功檢查時間；繼續處理已確認的行程 |
 | 外部 ChatGPT／Sheet 不可用 | 保留正式網站資料，不推定任何事件狀態；外部端回報缺少工具／權限 |
 
 CSV CLI 沒有內建多次下載重試；由人工重跑或等待下一次排程。
@@ -503,7 +507,7 @@ python -m scripts.build_site
 | 色系 | 系統預設、切換保存及重載、系統變動、儲存遭封鎖 |
 | 獨立資料維運 | 只含 CSV／資料核心模組的副本執行匯入、歷史／receipt、驗證、健康檢查、no-op、備份、還原與復原 |
 
-外部服務測試使用 mock；不以單元測試證明真實搜尋、Vision、Google 寫入、X 權限或雲端部署成功。正式資料與測試 fixtures 分離，不將虛構基準複製回 `data/`。
+外部服務測試使用 mock。RSS、圖片讀取、Google Sheet 寫入及雲端部署須在實際環境驗收。正式資料與測試 fixtures 分離，不將虛構基準複製回 `data/`。
 
 人工 UI 驗證使用 320px／375px／390px 及桌面寬度檢查深淺色無溢出、兩區獨立摺疊與摘要數量、本週日期框週一、團體加選保留成員、日期／成員／狀態篩選、狀態語意、來源與平台連結；用 Tab／Enter／空白鍵操作；切換色系並重載；中斷資料載入確認錯誤與色系開關。iPhone Safari 另驗證日期框邊界與原生日期選擇器，手機實機及外部端到端驗證需另外記錄。
 
@@ -514,7 +518,7 @@ python -m scripts.build_site
 | 階段 | 儲存庫已有 | 驗收仍需確認 |
 | --- | --- | --- |
 | 靜態資料與網站 | Schema、跨檔驗證、今日／本週／成員／狀態、色系與連結 | 實際 Pages、手機實機及無障礙操作 |
-| 外部擷取 | ChatGPT 提示與固定 CSV 格式 | 真實貼文／圖片理解、外部工具與 Sheet 寫入能力 |
+| 外部擷取 | ChatGPT 的 RSS 規則與提示、固定 CSV 格式 | 實際排程讀取 RSS、判讀圖片及寫入測試 Sheet |
 | 自動匯入與部署 | CSV CLI、Actions、條件提交、Pages 銜接 | 公開 CSV、變數、Token／分支權限與 workflow 實跑 |
 | identity 與事件修正 | 穩定 ID、可更新欄位、六狀態、來源及完整歷史 | Sheet 與正式 ID／來源的一致性 |
 | 維運 | 鎖、備份、交易復原、健康檢查 | 外部備援、告警管道與長期運作 |
@@ -573,8 +577,8 @@ python -m http.server 8000 --bind 127.0.0.1 --directory dist
 
 ## 23. 已知限制與待實測項目
 
-- 儲存庫提供外部 ChatGPT 提示，不會自動建立 ChatGPT 排程，也不能保證背景任務可搜尋、理解圖片或寫 Sheet。須在實際環境驗證並保留人工替代路徑。
-- 搜尋結果與公開 X 介面可能不完整或失效；無法保證發現所有公告。外部 ChatGPT 搜尋／圖片理解與帳號能力不得在未實測前視為穩定。
+- 儲存庫提供外部 ChatGPT 排程提示。正式切換前，須在實際排程環境驗證 RSS、圖片與測試 Sheet 的存取，並保留人工整理行程的途徑。
+- Nitter RSS 可能延遲、暫時無法存取或缺少較舊貼文。檢查範圍不足時依排程規則回報，保留受影響的既有行程。
 - CSV 沒有原始公告時間、獨立 confidence、直播 URL、operation 或 schedule_version；不進行公告新舊排序。人工修正時須避免將舊公告內容寫回相同事件；`created_at` 僅供建立時間及日期推算，不是版本號。
 - CSV 無 `sudden_stream` 分類欄；正式 schema 與既有歷史保留突發 origin，但 CSV 沒有新增此分類的輸入欄位。
 - Sheet 列／正式事件 ID 不一致時需人工核對。receipt 不能可靠反推對應，Importer 不自動重編或以 natural key 重新命名。

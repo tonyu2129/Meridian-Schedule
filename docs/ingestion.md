@@ -1,6 +1,6 @@
 # 公開 CSV 匯入操作手冊
 
-依據 [現行規格](../SPEC.md)，主要流程為：ChatGPT 搜尋／解析 → Google Sheet `schedule_ingestion` → Publish to Web CSV → GitHub Actions → repository JSON → GitHub Pages。GitHub 端只執行公開 HTTP GET，不使用 Google Sheets API、Service Account、OAuth、X API 或 OpenAI API，也不回寫 Sheet。正式資料仍在 `data/`，網站不直接查詢 Sheet。
+依據 [現行規格](../SPEC.md)，主要流程為 Nitter RSS → ChatGPT 讀取貼文及判讀圖片 → Google Sheet `schedule_ingestion` → Publish to Web CSV → GitHub Actions → repository JSON → GitHub Pages。GitHub 端只執行公開 HTTP GET，不使用 Google Sheets API、Service Account、OAuth、X API 或 OpenAI API，也不回寫 Sheet。正式資料仍在 `data/`，網站不直接查詢 Sheet。
 
 ## 建立工作表與公開 CSV
 
@@ -125,4 +125,4 @@ python -m scripts.backup_data recover
 
 ## 尚待外部設定與驗證
 
-本機測試使用合成 CSV 與網路 mock；實際工作表建立、Publish to Web、ChatGPT 搜尋／圖片理解／寫入、Repository Variable、雲端 Actions 權限與 Pages 部署仍需在實際帳號驗證。匯入程式不會建立外部工作表或排程，CLI 不執行 Git 操作；資料提交由配置好的 workflow 處理。提示範本見 [chatgpt-task.md](chatgpt-task.md)。
+本機測試使用合成 CSV 與網路 mock；實際工作表建立、Publish to Web、ChatGPT 讀取 RSS、判讀圖片及寫入 Sheet、Repository Variable、雲端 Actions 權限與 Pages 部署仍需在實際帳號驗證。匯入程式不會建立外部工作表或排程，CLI 不執行 Git 操作；資料提交由配置好的 workflow 處理。提示範本見 [ChatGPT 排程任務設定](chatgpt-task.md)。

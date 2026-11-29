@@ -8,7 +8,7 @@
 2. 確認內建 `GITHUB_TOKEN` 可以依分支保護規則寫入資料；Pages Source 選 GitHub Actions。
 3. 執行 Process ingestion，檢查單列警告、資料差異與 Deploy GitHub Pages 的結果。
 
-CSV CLI 不自行 commit／push；workflow 有實際差異才提交。外部搜尋或 Sheet 失效時保留既有網站資料。GitHub 排程可能延遲，不代表每小時準時更新。
+CSV CLI 不自行 commit／push；workflow 有實際差異才提交。RSS 暫時無法讀取時，依排程規則保留受影響的既有行程。Sheet 失效時保留既有網站資料。GitHub 排程可能延遲，不代表每小時準時更新。
 
 ## 資料健康檢查
 
@@ -19,7 +19,7 @@ python -m scripts.health_check
 
 兩者都會讀取並驗證正式資料；健康檢查另檢查來源中 `manual_review` 或 `failed` 的筆數。正常回傳 `result=healthy` 及結束碼 0；資料損壞或待人工來源回傳 `result=unhealthy`、原因及非零碼。
 
-可用 `--data-dir` 指定資料目錄。ChatGPT 搜尋與外部工具權限須在排程環境驗證。
+可用 `--data-dir` 指定資料目錄。RSS 與圖片讀取及 Sheet 權限須在實際排程環境驗證。見 [ChatGPT 排程任務設定](chatgpt-task.md)。
 
 ## 備份、還原與中斷復原
 
