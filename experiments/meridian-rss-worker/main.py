@@ -1,20 +1,29 @@
-"""驗證 Python Worker 擷取 Koyuki RSS、寫入 KV 與公開讀回。"""
+"""Fetch enabled artists' RSS feeds and publish one JSON snapshot."""
 
 import asyncio
 import json
+import re
 from datetime import datetime, timedelta, timezone
 from hmac import compare_digest
 from urllib.parse import urlsplit
-from xml.etree import ElementTree
+from xml.parsers.expat import ExpatError
 
+import xmltodict
+from bs4 import BeautifulSoup, CData, NavigableString, ParserRejectedMarkup, Tag
 from workers import Response, WorkerEntrypoint, fetch
 
-ACCOUNT = "Koyuki_TeRaz"
-RSS_URL = f"https://nitter.gq/{ACCOUNT}/rss"
+MEMBERS_URL = "https://raw.githubusercontent.com/tonyu2129/Meridian-Schedule/main/data/members.json"
+NITTER_URL = "https://nitter.gq"
 SNAPSHOT_KEY = "meridian-rss.json"
+REQUEST_TIMEOUT = 15
+MAX_CONCURRENT_FEEDS = 4
 MAX_RSS_BYTES = 2 * 1024 * 1024
+MAX_XML_DEPTH = 64
 TAIPEI = timezone(timedelta(hours=8))
 JSON_HEADERS = {"Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store"}
+USERNAME = re.compile(r"[A-Za-z0-9_]+")
+HTML_WHITESPACE = re.compile(r"[ \t\r\n\f]+")
+XML_DOCTYPE = re.compile(r"\A(?:\s|\ufeff|<\?(?:(?!\?>).)*\?>|<!--(?:(?!-->).)*-->)*<!DOCTYPE\b", re.DOTALL)
 
 
 def json_response(value, *, status=200, headers=None):
@@ -25,29 +34,130 @@ def json_response(value, *, status=200, headers=None):
     )
 
 
-def verify_rss(xml):
-    if len(xml.encode("utf-8")) > MAX_RSS_BYTES:
-        raise ValueError("RSS 超過 2 MiB")
-
-    root = ElementTree.fromstring(xml)
-    channel = root.find("channel")
-    if root.tag != "rss" or channel is None:
-        raise ValueError("找不到 RSS channel")
-
-    profile = urlsplit(channel.findtext("link", "").strip())
-    if profile.scheme != "https" or profile.path.strip("/").casefold() != ACCOUNT.casefold():
-        raise ValueError("RSS channel 帳號不符")
-
-    items = channel.findall("item")
+def authored_items(items, account):
+    expected = account.casefold()
+    selected = []
     for item in items:
-        link = urlsplit(item.findtext("link", "").strip())
-        prefix, _, post_id = link.path.rstrip("/").rpartition("/status/")
-        if (link.scheme == "https" and link.hostname in {"nitter.gq", "x.com", "twitter.com"}
-                and prefix.casefold() == f"/{ACCOUNT.casefold()}"
-                and post_id.isascii() and post_id.isdecimal()
-                and item.findtext("description", "").strip()):
-            return len(items), post_id
-    raise ValueError("找不到可核對的 Koyuki 貼文")
+        if not isinstance(item, dict):
+            continue
+        creator = item.get("dc:creator")
+        if isinstance(creator, dict):
+            creator = creator.get("#text")
+        if isinstance(creator, str) and creator.strip().removeprefix("@").casefold() == expected:
+            selected.append(item)
+    return selected
+
+
+def add_tag(parent, name, value):
+    if name not in parent:
+        parent[name] = value
+    elif isinstance(parent[name], list):
+        parent[name].append(value)
+    else:
+        parent[name] = [parent[name], value]
+
+
+def html_value(tag, depth=0):
+    if depth >= MAX_XML_DEPTH:
+        raise ValueError("Description exceeds the maximum nesting depth")
+
+    fields = {f"@{name}": value for name, value in tag.attrs.items()}
+    text_parts = []
+    for child in tag.children:
+        if isinstance(child, Tag):
+            if child.name == "br":
+                text_parts.append("\n")
+                continue
+            value = html_value(child, depth + 1)
+            if value:
+                add_tag(fields, child.name, value)
+        elif type(child) in (NavigableString, CData):
+            # HTML source can also have a formatting newline after a <br> tag.
+            text_parts.append(HTML_WHITESPACE.sub(" ", child))
+
+    text = "\n".join(line.strip() for line in "".join(text_parts).split("\n"))
+    if fields and text:
+        fields["#text"] = text
+    return fields or text
+
+
+def expand_description(description):
+    if not isinstance(description, str) or "<" not in description:
+        return description
+    try:
+        soup = BeautifulSoup(description, "html.parser", multi_valued_attributes=None)
+        return html_value(soup) if soup.find(True) else description
+    except (ParserRejectedMarkup, ValueError):
+        return description
+
+
+def check_xml_depth(path, key, value):
+    if len(path) > MAX_XML_DEPTH:
+        raise ValueError("RSS exceeds the maximum nesting depth")
+    return key, value
+
+
+def parse_rss(xml, account):
+    if len(xml.encode("utf-8")) > MAX_RSS_BYTES:
+        raise ValueError("RSS exceeds the maximum size")
+
+    if XML_DOCTYPE.match(xml):
+        raise ValueError("RSS must not contain a document type")
+
+    document = xmltodict.parse(xml, force_list=("item",), postprocessor=check_xml_depth)
+
+    rss = document.get("rss")
+    channel = rss.get("channel") if isinstance(rss, dict) else None
+    link = channel.get("link") if isinstance(channel, dict) else None
+    if not isinstance(link, str):
+        raise ValueError("RSS is missing the channel link")
+    profile = urlsplit(link.strip())
+    if profile.scheme != "https" or profile.path.strip("/").casefold() != account.casefold():
+        raise ValueError("RSS channel account does not match")
+    channel["item"] = authored_items(channel.get("item", []), account)
+    for item in channel["item"]:
+        if "description" in item:
+            item["description"] = expand_description(item["description"])
+    return document
+
+
+def enabled_members(raw):
+    members = json.loads(raw)
+    if not isinstance(members, list) or any(not isinstance(member, dict) for member in members):
+        raise ValueError("Expected a list of members")
+
+    enabled = []
+    for member in members:
+        if member.get("enabled") is not True:
+            continue
+        member_id = member.get("id")
+        account = member.get("x_username")
+        if not isinstance(member_id, str) or not member_id.strip():
+            raise ValueError("Enabled member is missing its ID")
+        if not isinstance(account, str) or not USERNAME.fullmatch(account):
+            raise ValueError("Enabled member is missing a valid X username")
+        enabled.append((member_id, account))
+    return enabled
+
+
+async def fetch_feed(member, slots):
+    member_id, account = member
+    source_url = f"{NITTER_URL}/{account}/rss"
+    feed = {"member_id": member_id, "account": account, "source_url": source_url}
+    try:
+        async with slots:
+            async with asyncio.timeout(REQUEST_TIMEOUT):
+                upstream = await fetch(source_url, headers={"Accept": "application/rss+xml, application/xml"})
+                if upstream.status != 200:
+                    return feed | {"error": "upstream_http_error", "upstream_status": upstream.status}
+                xml = await upstream.text()
+    except Exception:
+        return feed | {"error": "upstream_fetch_failed"}
+
+    try:
+        return feed | parse_rss(xml, account)
+    except (ExpatError, ValueError):
+        return feed | {"error": "invalid_rss"}
 
 
 class Default(WorkerEntrypoint):
@@ -84,30 +194,35 @@ class Default(WorkerEntrypoint):
             return json_response({"error": "unauthorized"}, status=401)
 
         try:
-            async with asyncio.timeout(15):
-                upstream = await fetch(RSS_URL, headers={"Accept": "application/rss+xml, application/xml"})
+            async with asyncio.timeout(REQUEST_TIMEOUT):
+                upstream = await fetch(MEMBERS_URL, headers={"Accept": "application/json"})
                 if upstream.status != 200:
                     return json_response(
-                        {"error": "upstream_http_error", "upstream_status": upstream.status}, status=502,
+                        {"error": "members_fetch_failed", "upstream_status": upstream.status}, status=502,
                     )
-                xml = await upstream.text()
+                raw_members = await upstream.text()
         except Exception:
-            return json_response({"error": "upstream_fetch_failed"}, status=502)
-
+            return json_response({"error": "members_fetch_failed"}, status=502)
         try:
-            items_total, post_id = verify_rss(xml)
-        except (ElementTree.ParseError, ValueError):
-            return json_response({"error": "invalid_rss"}, status=502)
+            members = enabled_members(raw_members)
+        except ValueError:
+            return json_response({"error": "invalid_members"}, status=502)
+
+        slots = asyncio.Semaphore(MAX_CONCURRENT_FEEDS)
+        results = await asyncio.gather(*(fetch_feed(member, slots) for member in members))
+        feeds = [result for result in results if "rss" in result]
+        errors = [result for result in results if "error" in result]
+        if errors and not feeds:
+            return json_response({"error": "all_feeds_failed", "errors": errors}, status=502)
 
         receipt = {
-            "account": ACCOUNT,
-            "source_url": RSS_URL,
             "collected_at": datetime.now(TAIPEI).isoformat(timespec="seconds"),
-            "items_total": items_total,
-            "sample_post_id": post_id,
+            "members_total": len(members),
+            "feeds_total": len(feeds),
+            "errors": errors,
         }
         try:
-            snapshot = json.dumps(receipt | {"rss_xml": xml}, ensure_ascii=False)
+            snapshot = json.dumps(receipt | {"feeds": feeds}, ensure_ascii=False)
             await self.env.RSS_KV.put(SNAPSHOT_KEY, snapshot)
         except Exception:
             return json_response({"error": "kv_write_failed"}, status=503)
