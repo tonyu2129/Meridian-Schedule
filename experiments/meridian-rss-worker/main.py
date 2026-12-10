@@ -175,6 +175,11 @@ class Default(WorkerEntrypoint):
 
         return json_response({"error": "not_found"}, status=404)
 
+    async def scheduled(self, controller, env, ctx):
+        receipt, status = await self.update_snapshot(env)
+        if status != 201:
+            raise RuntimeError(f"Scheduled RSS refresh failed: {receipt['error']}")
+
     async def read_snapshot(self, method):
         try:
             snapshot = await self.env.RSS_KV.get(SNAPSHOT_KEY)
@@ -193,27 +198,29 @@ class Default(WorkerEntrypoint):
         if not compare_digest(authorization.encode("utf-8"), f"Bearer {token}".encode("utf-8")):
             return json_response({"error": "unauthorized"}, status=401)
 
+        receipt, status = await self.update_snapshot(self.env)
+        return json_response(receipt, status=status)
+
+    async def update_snapshot(self, env):
         try:
             async with asyncio.timeout(REQUEST_TIMEOUT):
                 upstream = await fetch(MEMBERS_URL, headers={"Accept": "application/json"})
                 if upstream.status != 200:
-                    return json_response(
-                        {"error": "members_fetch_failed", "upstream_status": upstream.status}, status=502,
-                    )
+                    return {"error": "members_fetch_failed", "upstream_status": upstream.status}, 502
                 raw_members = await upstream.text()
         except Exception:
-            return json_response({"error": "members_fetch_failed"}, status=502)
+            return {"error": "members_fetch_failed"}, 502
         try:
             members = enabled_members(raw_members)
         except ValueError:
-            return json_response({"error": "invalid_members"}, status=502)
+            return {"error": "invalid_members"}, 502
 
         slots = asyncio.Semaphore(MAX_CONCURRENT_FEEDS)
         results = await asyncio.gather(*(fetch_feed(member, slots) for member in members))
         feeds = [result for result in results if "rss" in result]
         errors = [result for result in results if "error" in result]
         if errors and not feeds:
-            return json_response({"error": "all_feeds_failed", "errors": errors}, status=502)
+            return {"error": "all_feeds_failed", "errors": errors}, 502
 
         receipt = {
             "collected_at": datetime.now(TAIPEI).isoformat(timespec="seconds"),
@@ -223,7 +230,7 @@ class Default(WorkerEntrypoint):
         }
         try:
             snapshot = json.dumps(receipt | {"feeds": feeds}, ensure_ascii=False)
-            await self.env.RSS_KV.put(SNAPSHOT_KEY, snapshot)
+            await env.RSS_KV.put(SNAPSHOT_KEY, snapshot)
         except Exception:
-            return json_response({"error": "kv_write_failed"}, status=503)
-        return json_response(receipt, status=201)
+            return {"error": "kv_write_failed"}, 503
+        return receipt, 201

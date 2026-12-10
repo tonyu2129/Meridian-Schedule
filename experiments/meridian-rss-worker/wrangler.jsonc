@@ -5,6 +5,9 @@
   "compatibility_flags": ["python_workers"],
   "workers_dev": true,
   "preview_urls": false,
+  "triggers": {
+    "crons": ["0 * * * *"]
+  },
   "kv_namespaces": [
     { "binding": "RSS_KV" }
   ]

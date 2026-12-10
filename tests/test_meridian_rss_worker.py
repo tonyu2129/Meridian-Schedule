@@ -121,6 +121,38 @@ class MeridianRssWorkerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.headers["Cache-Control"], "no-store")
         self.assertIsNone((await self.request("/meridian-rss.json", "HEAD")).body)
 
+    async def test_scheduled_refresh_writes_the_same_snapshot_as_manual_refresh(self):
+        self.set_sources()
+        receipt = await self.request("/refresh", "POST", authorized=True)
+        self.assertEqual(receipt.status, 201)
+        _, manual = self.kv.put.await_args.args
+        self.kv.put.reset_mock()
+        self.module.fetch.reset_mock()
+
+        scheduled = getattr(self.worker, "scheduled", None)
+        self.assertTrue(callable(scheduled))
+        env = SimpleNamespace(RSS_KV=self.kv)
+        await scheduled(SimpleNamespace(cron="0 * * * *"), env, None)
+
+        self.kv.put.assert_awaited_once()
+        key, snapshot = self.kv.put.await_args.args
+        self.assertEqual(key, "meridian-rss.json")
+        scheduled_data = json.loads(snapshot)
+        manual_data = json.loads(manual)
+        scheduled_data.pop("collected_at")
+        manual_data.pop("collected_at")
+        self.assertEqual(scheduled_data, manual_data)
+        self.assertCountEqual(
+            [call.args[0] for call in self.module.fetch.await_args_list], [MEMBERS_URL, KOYUKI_RSS, SACHI_RSS],
+        )
+
+    async def test_scheduled_refresh_reports_failure_without_overwriting_snapshot(self):
+        self.set_sources(members=MEMBERS[:1], first=(503, "source unavailable"))
+        env = SimpleNamespace(RSS_KV=self.kv)
+        with self.assertRaisesRegex(RuntimeError, "all_feeds_failed"):
+            await self.worker.scheduled(SimpleNamespace(cron="0 * * * *"), env, None)
+        self.kv.put.assert_not_awaited()
+
     async def test_refresh_keeps_available_feeds_and_names_the_failed_member(self):
         self.set_sources(second=(403, "blocked"))
         receipt = await self.request("/refresh", "POST", authorized=True)
