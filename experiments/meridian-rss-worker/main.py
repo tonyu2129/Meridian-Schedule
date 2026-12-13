@@ -178,6 +178,19 @@ class Default(WorkerEntrypoint):
     async def scheduled(self, controller, env, ctx):
         receipt, status = await self.update_snapshot(env)
         if status != 201:
+            print(json.dumps({
+                "event": "scheduled_rss_refresh_failed",
+                "error": receipt["error"],
+                "upstream_status": receipt.get("upstream_status"),
+                "errors": [
+                    {
+                        "member_id": failure["member_id"],
+                        "error": failure["error"],
+                        "upstream_status": failure.get("upstream_status"),
+                    }
+                    for failure in receipt.get("errors", [])
+                ],
+            }))
             raise RuntimeError(f"Scheduled RSS refresh failed: {receipt['error']}")
 
     async def read_snapshot(self, method):

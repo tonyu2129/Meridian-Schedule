@@ -2,6 +2,8 @@ import importlib.util
 import json
 import sys
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -147,10 +149,20 @@ class MeridianRssWorkerTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_scheduled_refresh_reports_failure_without_overwriting_snapshot(self):
-        self.set_sources(members=MEMBERS[:1], first=(503, "source unavailable"))
+        self.set_sources(first=(429, "rate limited"), second=(200, TimeoutError("source timed out")))
         env = SimpleNamespace(RSS_KV=self.kv)
-        with self.assertRaisesRegex(RuntimeError, "all_feeds_failed"):
+        logs = StringIO()
+        with redirect_stdout(logs), self.assertRaisesRegex(RuntimeError, "all_feeds_failed"):
             await self.worker.scheduled(SimpleNamespace(cron="0 * * * *"), env, None)
+        self.assertEqual(json.loads(logs.getvalue()), {
+            "event": "scheduled_rss_refresh_failed",
+            "error": "all_feeds_failed",
+            "upstream_status": None,
+            "errors": [
+                {"member_id": "koyuki_teraz", "error": "upstream_http_error", "upstream_status": 429},
+                {"member_id": "sachi_teraz", "error": "upstream_fetch_failed", "upstream_status": None},
+            ],
+        })
         self.kv.put.assert_not_awaited()
 
     async def test_refresh_keeps_available_feeds_and_names_the_failed_member(self):
