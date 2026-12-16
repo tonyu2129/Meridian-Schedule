@@ -72,7 +72,11 @@ class MeridianRssWorkerTests(unittest.IsolatedAsyncioTestCase):
     def set_sources(self, *, members=MEMBERS, first=(200, RSS), second=None):
         if second is None:
             second = (200, RSS.replace("Koyuki_TeRaz", "Sachi_TeRaz"))
-        sources = {MEMBERS_URL: (200, json.dumps(members)), KOYUKI_RSS: first, SACHI_RSS: second}
+        sources = {
+            f"https://nitter.gq/{member['x_username']}/rss": (200, RSS.replace("Koyuki_TeRaz", member["x_username"]))
+            for member in members if member["enabled"]
+        }
+        sources.update({MEMBERS_URL: (200, json.dumps(members)), KOYUKI_RSS: first, SACHI_RSS: second})
 
         async def fetch_source(url, **kwargs):
             status, body = sources[url]
@@ -81,6 +85,10 @@ class MeridianRssWorkerTests(unittest.IsolatedAsyncioTestCase):
             return SimpleNamespace(status=status, text=AsyncMock(return_value=body))
 
         self.module.fetch.side_effect = fetch_source
+
+    async def run_scheduled(self, hour):
+        controller = SimpleNamespace(scheduledTime=hour * 3_600_000)
+        await self.worker.scheduled(controller, self.worker.env, None)
 
     async def test_refresh_combines_enabled_feeds_preserving_xml_keys(self):
         self.set_sources()
@@ -123,37 +131,70 @@ class MeridianRssWorkerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.headers["Cache-Control"], "no-store")
         self.assertIsNone((await self.request("/meridian-rss.json", "HEAD")).body)
 
-    async def test_scheduled_refresh_writes_the_same_snapshot_as_manual_refresh(self):
-        self.set_sources()
-        receipt = await self.request("/refresh", "POST", authorized=True)
-        self.assertEqual(receipt.status, 201)
-        _, manual = self.kv.put.await_args.args
-        self.kv.put.reset_mock()
+    async def test_scheduled_refresh_rotates_pairs_and_merges_all_feeds(self):
+        members = MEMBERS + [
+            {"id": name.lower(), "x_username": name, "enabled": True}
+            for name in ("MemberC", "MemberD", "MemberE")
+        ]
+        enabled = [member for member in members if member["enabled"]]
+        member_ids = [member["id"] for member in enabled]
+        self.set_sources(members=members)
+        for hour, accounts, feeds_total in (
+            (0, ("Koyuki_TeRaz", "Sachi_TeRaz"), 2),
+            (1, ("MemberC", "MemberD"), 4),
+            (2, ("MemberE", "Koyuki_TeRaz"), 5),
+        ):
+            with self.subTest(hour=hour):
+                self.module.fetch.reset_mock()
+                self.kv.put.reset_mock()
+                await self.run_scheduled(hour)
+                self.assertCountEqual(
+                    [call.args[0] for call in self.module.fetch.await_args_list],
+                    [MEMBERS_URL] + [f"https://nitter.gq/{account}/rss" for account in accounts],
+                )
+                self.kv.put.assert_awaited_once()
+                key, snapshot = self.kv.put.await_args.args
+                self.assertEqual(key, "meridian-rss.json")
+                self.kv.get.return_value = snapshot
+                data = json.loads(snapshot)
+                self.assertEqual((data["members_total"], data["feeds_total"]), (5, feeds_total))
+                self.assertEqual([feed["member_id"] for feed in data["feeds"]], member_ids[:feeds_total])
+
         self.module.fetch.reset_mock()
-
-        scheduled = getattr(self.worker, "scheduled", None)
-        self.assertTrue(callable(scheduled))
-        env = SimpleNamespace(RSS_KV=self.kv)
-        await scheduled(SimpleNamespace(cron="0 * * * *"), env, None)
-
-        self.kv.put.assert_awaited_once()
-        key, snapshot = self.kv.put.await_args.args
-        self.assertEqual(key, "meridian-rss.json")
-        scheduled_data = json.loads(snapshot)
-        manual_data = json.loads(manual)
-        scheduled_data.pop("collected_at")
-        manual_data.pop("collected_at")
-        self.assertEqual(scheduled_data, manual_data)
+        manual = await self.request("/refresh", "POST", authorized=True)
+        self.assertEqual(manual.status, 201, manual.body)
         self.assertCountEqual(
-            [call.args[0] for call in self.module.fetch.await_args_list], [MEMBERS_URL, KOYUKI_RSS, SACHI_RSS],
+            [call.args[0] for call in self.module.fetch.await_args_list],
+            [MEMBERS_URL] + [f"https://nitter.gq/{member['x_username']}/rss" for member in enabled],
         )
+
+    async def test_scheduled_refresh_preserves_legacy_feed_if_its_fetch_fails(self):
+        renamed = {"id": "renamed", "x_username": "OldName", "enabled": True}
+        self.set_sources(members=MEMBERS[:2] + [MEMBERS[2] | {"enabled": True}, renamed])
+        await self.request("/refresh", "POST", authorized=True)
+        previous = json.loads(self.kv.put.await_args.args[1])
+        previous["collected_at"] = "2026-12-07T16:00:00+08:00"
+        for feed in previous["feeds"]:
+            feed.pop("collected_at")
+        self.kv.get.return_value = json.dumps(previous)
+
+        self.set_sources(members=MEMBERS + [renamed | {"x_username": "NewName"}], second=(429, "rate limited"))
+        await self.run_scheduled(0)
+
+        data = json.loads(self.kv.put.await_args.args[1])
+        self.assertEqual((data["members_total"], data["feeds_total"]), (3, 2))
+        first, second = data["feeds"]
+        self.assertEqual(first["collected_at"], data["collected_at"])
+        self.assertEqual(second, previous["feeds"][1] | {"collected_at": previous["collected_at"]})
+        self.assertEqual([(error["account"], error["upstream_status"]) for error in data["errors"]], [
+            ("Sachi_TeRaz", 429),
+        ])
 
     async def test_scheduled_refresh_reports_failure_without_overwriting_snapshot(self):
         self.set_sources(first=(429, "rate limited"), second=(200, TimeoutError("source timed out")))
-        env = SimpleNamespace(RSS_KV=self.kv)
         logs = StringIO()
         with redirect_stdout(logs), self.assertRaisesRegex(RuntimeError, "all_feeds_failed"):
-            await self.worker.scheduled(SimpleNamespace(cron="0 * * * *"), env, None)
+            await self.run_scheduled(0)
         self.assertEqual(json.loads(logs.getvalue()), {
             "event": "scheduled_rss_refresh_failed",
             "error": "all_feeds_failed",
@@ -163,6 +204,13 @@ class MeridianRssWorkerTests(unittest.IsolatedAsyncioTestCase):
                 {"member_id": "sachi_teraz", "error": "upstream_fetch_failed", "upstream_status": None},
             ],
         })
+        self.kv.put.assert_not_awaited()
+
+    async def test_scheduled_refresh_does_not_overwrite_an_unreadable_snapshot(self):
+        self.set_sources()
+        self.kv.get.side_effect = OSError("KV read failed")
+        with redirect_stdout(StringIO()), self.assertRaisesRegex(RuntimeError, "kv_read_failed"):
+            await self.run_scheduled(0)
         self.kv.put.assert_not_awaited()
 
     async def test_refresh_keeps_available_feeds_and_names_the_failed_member(self):

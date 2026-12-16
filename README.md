@@ -8,6 +8,8 @@
 
 ChatGPT 排程每次先讀取 GitHub `main` 的 [排程規則](docs/schedule-rules.md)，再依 [任務提示](docs/chatgpt-task.md) 從啟用成員的 Nitter RSS 找官方貼文，判讀週表圖片後同步行程。規則由 Git 維護，Google Sheet 保存待匯入的行程資料。
 
+實驗用 [Cloudflare RSS Worker](experiments/meridian-rss-worker/) 每小時依啟用名單輪流抓取最多兩位，輪到名單尾端時接回開頭。排程更新 `meridian-rss.json` 時會保留未更新成員上次成功抓取的資料，各筆 feed 的 `collected_at` 是該成員的抓取時間。手動 `POST /refresh` 會抓取全體啟用成員。
+
 公開 CSV 設定與離線範例見 [匯入操作手冊](docs/ingestion.md)。匯入 workflow 使用 Repository Variable `SCHEDULE_CSV_URL` 與內建 `GITHUB_TOKEN`。
 
 首頁預設使用台灣當日日期，切換「本週」可查看所選日期所在的一週。測試與離線 CSV 範例使用 `tests/fixtures/data/` 的虛構資料。

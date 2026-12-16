@@ -17,6 +17,8 @@ NITTER_URL = "https://nitter.gq"
 SNAPSHOT_KEY = "meridian-rss.json"
 REQUEST_TIMEOUT = 15
 MAX_CONCURRENT_FEEDS = 4
+SCHEDULED_FEEDS_PER_HOUR = 2
+MILLISECONDS_PER_HOUR = 60 * 60 * 1000
 MAX_RSS_BYTES = 2 * 1024 * 1024
 MAX_XML_DEPTH = 64
 TAIPEI = timezone(timedelta(hours=8))
@@ -140,6 +142,16 @@ def enabled_members(raw):
     return enabled
 
 
+def previous_feeds(raw):
+    if raw is None:
+        return {}
+    snapshot = json.loads(raw)
+    return {
+        (feed["member_id"], feed["account"]): {"collected_at": snapshot["collected_at"]} | feed
+        for feed in snapshot["feeds"]
+    }
+
+
 async def fetch_feed(member, slots):
     member_id, account = member
     source_url = f"{NITTER_URL}/{account}/rss"
@@ -176,7 +188,9 @@ class Default(WorkerEntrypoint):
         return json_response({"error": "not_found"}, status=404)
 
     async def scheduled(self, controller, env, ctx):
-        receipt, status = await self.update_snapshot(env)
+        # Delayed or retried invocations still use the original hourly slot.
+        scheduled_hour = int(controller.scheduledTime) // MILLISECONDS_PER_HOUR
+        receipt, status = await self.update_snapshot(env, scheduled_hour=scheduled_hour)
         if status != 201:
             print(json.dumps({
                 "event": "scheduled_rss_refresh_failed",
@@ -214,7 +228,7 @@ class Default(WorkerEntrypoint):
         receipt, status = await self.update_snapshot(self.env)
         return json_response(receipt, status=status)
 
-    async def update_snapshot(self, env):
+    async def update_snapshot(self, env, *, scheduled_hour=None):
         try:
             async with asyncio.timeout(REQUEST_TIMEOUT):
                 upstream = await fetch(MEMBERS_URL, headers={"Accept": "application/json"})
@@ -228,15 +242,39 @@ class Default(WorkerEntrypoint):
         except ValueError:
             return {"error": "invalid_members"}, 502
 
+        targets = members
+        if scheduled_hour is not None and members:
+            start = scheduled_hour * SCHEDULED_FEEDS_PER_HOUR % len(members)
+            targets = [
+                members[(start + offset) % len(members)]
+                for offset in range(min(SCHEDULED_FEEDS_PER_HOUR, len(members)))
+            ]
+
         slots = asyncio.Semaphore(MAX_CONCURRENT_FEEDS)
-        results = await asyncio.gather(*(fetch_feed(member, slots) for member in members))
+        results = await asyncio.gather(*(fetch_feed(member, slots) for member in targets))
         feeds = [result for result in results if "rss" in result]
         errors = [result for result in results if "error" in result]
         if errors and not feeds:
             return {"error": "all_feeds_failed", "errors": errors}, 502
 
+        collected_at = datetime.now(TAIPEI).isoformat(timespec="seconds")
+        feeds_by_member = {}
+        if scheduled_hour is not None and members:
+            try:
+                raw_snapshot = await env.RSS_KV.get(SNAPSHOT_KEY)
+            except Exception:
+                return {"error": "kv_read_failed"}, 503
+            try:
+                feeds_by_member = previous_feeds(raw_snapshot)
+            except (KeyError, TypeError, ValueError):
+                return {"error": "invalid_snapshot"}, 503
+
+        for feed in feeds:
+            feeds_by_member[feed["member_id"], feed["account"]] = feed | {"collected_at": collected_at}
+        feeds = [feeds_by_member[member] for member in members if member in feeds_by_member]
+
         receipt = {
-            "collected_at": datetime.now(TAIPEI).isoformat(timespec="seconds"),
+            "collected_at": collected_at,
             "members_total": len(members),
             "feeds_total": len(feeds),
             "errors": errors,
