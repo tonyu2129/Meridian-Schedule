@@ -3,6 +3,7 @@ import json
 import sys
 import unittest
 from contextlib import redirect_stdout
+from datetime import datetime
 from io import StringIO
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -168,6 +169,34 @@ class MeridianRssWorkerTests(unittest.IsolatedAsyncioTestCase):
             [MEMBERS_URL] + [f"https://nitter.gq/{member['x_username']}/rss" for member in enabled],
         )
 
+    async def test_refresh_changes_only_timestamps_for_updated_feeds(self):
+        old_time = "2026-12-07T16:00:00+08:00"
+        updated_time = "2026-12-07T17:00:00+08:00"
+        manual_time = "2026-12-07T17:30:00+08:00"
+        self.set_sources()
+        with patch.object(self.module, "datetime") as clock:
+            clock.now.side_effect = [datetime.fromisoformat(time) for time in (old_time, updated_time, manual_time)]
+            await self.run_scheduled(0)
+            self.kv.get.return_value = self.kv.put.await_args.args[1]
+            previous = json.loads(self.kv.get.return_value)
+
+            self.set_sources(first=(200, RSS.replace("週表 &amp; 測試", "週表已更新")))
+            await self.run_scheduled(1)
+            self.kv.get.return_value = self.kv.put.await_args.args[1]
+            updated = json.loads(self.kv.get.return_value)
+
+            manual = await self.request("/refresh", "POST", authorized=True)
+            self.assertEqual(manual.status, 201, manual.body)
+
+        self.assertEqual([feed["collected_at"] for feed in previous["feeds"]], [old_time, old_time])
+        first, second = updated["feeds"]
+        self.assertEqual(first["collected_at"], updated_time)
+        self.assertEqual(first["rss"]["channel"]["item"][0]["description"]["p"], "週表已更新")
+        self.assertEqual(second, previous["feeds"][1])
+        manual_snapshot = json.loads(self.kv.put.await_args.args[1])
+        self.assertEqual(manual_snapshot["collected_at"], manual_time)
+        self.assertEqual(manual_snapshot["feeds"], updated["feeds"])
+
     async def test_scheduled_refresh_preserves_legacy_feed_if_its_fetch_fails(self):
         renamed = {"id": "renamed", "x_username": "OldName", "enabled": True}
         self.set_sources(members=MEMBERS[:2] + [MEMBERS[2] | {"enabled": True}, renamed])
@@ -184,7 +213,7 @@ class MeridianRssWorkerTests(unittest.IsolatedAsyncioTestCase):
         data = json.loads(self.kv.put.await_args.args[1])
         self.assertEqual((data["members_total"], data["feeds_total"]), (3, 2))
         first, second = data["feeds"]
-        self.assertEqual(first["collected_at"], data["collected_at"])
+        self.assertEqual(first, previous["feeds"][0] | {"collected_at": previous["collected_at"]})
         self.assertEqual(second, previous["feeds"][1] | {"collected_at": previous["collected_at"]})
         self.assertEqual([(error["account"], error["upstream_status"]) for error in data["errors"]], [
             ("Sachi_TeRaz", 429),

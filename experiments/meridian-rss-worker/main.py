@@ -259,7 +259,7 @@ class Default(WorkerEntrypoint):
 
         collected_at = datetime.now(TAIPEI).isoformat(timespec="seconds")
         feeds_by_member = {}
-        if scheduled_hour is not None and members:
+        if members:
             try:
                 raw_snapshot = await env.RSS_KV.get(SNAPSHOT_KEY)
             except Exception:
@@ -270,7 +270,11 @@ class Default(WorkerEntrypoint):
                 return {"error": "invalid_snapshot"}, 503
 
         for feed in feeds:
-            feeds_by_member[feed["member_id"], feed["account"]] = feed | {"collected_at": collected_at}
+            member = (feed["member_id"], feed["account"])
+            previous = feeds_by_member.get(member)
+            if previous is not None and previous.get("rss") == feed["rss"]:
+                continue
+            feeds_by_member[member] = feed | {"collected_at": collected_at}
         feeds = [feeds_by_member[member] for member in members if member in feeds_by_member]
 
         receipt = {
