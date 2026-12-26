@@ -89,7 +89,7 @@ class MeridianRssWorkerTests(unittest.IsolatedAsyncioTestCase):
 
     async def run_scheduled(self, hour):
         controller = SimpleNamespace(scheduledTime=hour * 3_600_000)
-        await self.worker.scheduled(controller, self.worker.env, None)
+        await self.worker.scheduled(controller, SimpleNamespace(), None)
 
     async def test_refresh_combines_enabled_feeds_preserving_xml_keys(self):
         self.set_sources()
@@ -237,9 +237,21 @@ class MeridianRssWorkerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_scheduled_refresh_does_not_overwrite_an_unreadable_snapshot(self):
         self.set_sources()
-        self.kv.get.side_effect = OSError("KV read failed")
-        with redirect_stdout(StringIO()), self.assertRaisesRegex(RuntimeError, "kv_read_failed"):
+        self.kv.get.side_effect = OSError("private exception details")
+        logs = StringIO()
+        with redirect_stdout(logs), self.assertRaisesRegex(RuntimeError, "kv_read_failed"):
             await self.run_scheduled(0)
+        self.assertEqual(json.loads(logs.getvalue()), {
+            "event": "scheduled_rss_refresh_failed",
+            "error": "kv_read_failed",
+            "upstream_status": None,
+            "errors": [],
+            "exception_type": "OSError",
+        })
+        self.kv.put.assert_not_awaited()
+
+        manual = await self.request("/refresh", "POST", authorized=True)
+        self.assertEqual((manual.status, json.loads(manual.body)), (503, {"error": "kv_read_failed"}))
         self.kv.put.assert_not_awaited()
 
     async def test_refresh_keeps_available_feeds_and_names_the_failed_member(self):

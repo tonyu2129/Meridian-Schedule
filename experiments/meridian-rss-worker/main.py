@@ -190,9 +190,9 @@ class Default(WorkerEntrypoint):
     async def scheduled(self, controller, env, ctx):
         # Delayed or retried invocations still use the original hourly slot.
         scheduled_hour = int(controller.scheduledTime) // MILLISECONDS_PER_HOUR
-        receipt, status = await self.update_snapshot(env, scheduled_hour=scheduled_hour)
+        receipt, status = await self.update_snapshot(scheduled_hour=scheduled_hour)
         if status != 201:
-            print(json.dumps({
+            log = {
                 "event": "scheduled_rss_refresh_failed",
                 "error": receipt["error"],
                 "upstream_status": receipt.get("upstream_status"),
@@ -204,7 +204,10 @@ class Default(WorkerEntrypoint):
                     }
                     for failure in receipt.get("errors", [])
                 ],
-            }))
+            }
+            if "exception_type" in receipt:
+                log["exception_type"] = receipt["exception_type"]
+            print(json.dumps(log))
             raise RuntimeError(f"Scheduled RSS refresh failed: {receipt['error']}")
 
     async def read_snapshot(self, method):
@@ -225,10 +228,11 @@ class Default(WorkerEntrypoint):
         if not compare_digest(authorization.encode("utf-8"), f"Bearer {token}".encode("utf-8")):
             return json_response({"error": "unauthorized"}, status=401)
 
-        receipt, status = await self.update_snapshot(self.env)
+        receipt, status = await self.update_snapshot()
+        receipt.pop("exception_type", None)
         return json_response(receipt, status=status)
 
-    async def update_snapshot(self, env, *, scheduled_hour=None):
+    async def update_snapshot(self, *, scheduled_hour=None):
         try:
             async with asyncio.timeout(REQUEST_TIMEOUT):
                 upstream = await fetch(MEMBERS_URL, headers={"Accept": "application/json"})
@@ -261,9 +265,9 @@ class Default(WorkerEntrypoint):
         feeds_by_member = {}
         if members:
             try:
-                raw_snapshot = await env.RSS_KV.get(SNAPSHOT_KEY)
-            except Exception:
-                return {"error": "kv_read_failed"}, 503
+                raw_snapshot = await self.env.RSS_KV.get(SNAPSHOT_KEY)
+            except Exception as error:
+                return {"error": "kv_read_failed", "exception_type": type(error).__name__}, 503
             try:
                 feeds_by_member = previous_feeds(raw_snapshot)
             except (KeyError, TypeError, ValueError):
@@ -285,7 +289,7 @@ class Default(WorkerEntrypoint):
         }
         try:
             snapshot = json.dumps(receipt | {"feeds": feeds}, ensure_ascii=False)
-            await env.RSS_KV.put(SNAPSHOT_KEY, snapshot)
+            await self.env.RSS_KV.put(SNAPSHOT_KEY, snapshot)
         except Exception:
             return {"error": "kv_write_failed"}, 503
         return receipt, 201
