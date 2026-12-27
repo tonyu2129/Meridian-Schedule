@@ -1,8 +1,8 @@
 # 專案檔案結構
 
-整理日期為 2026-11-04。主樹列出專案檔案，每份檔案後方以 `#` 簡述用途。本機設定、Git 內部資料、暫存及建置產物另列於下方。
+主樹列出專案檔案，每份檔案後方以 `#` 簡述用途。本機設定、Git 內部資料、暫存及建置產物另列於下方。
 
-主流程由外部 ChatGPT 讀取 Nitter RSS 並整理行程，也支援人工整理。透過公開 CSV 或本機 CSV 匯入並驗證正式 JSON，再由 GitHub Pages 發布。維運指令提供健康檢查、備份、還原與交易復原。
+Cloudflare Worker 將 FxTwitter 貼文整理成 JSON 快照，外部 ChatGPT 讀取快照並判讀週表，將確認的行程寫入 Google Sheet。程式透過 Sheet 發布的公開 CSV 或人工整理的本機 CSV 匯入正式 JSON，再由 GitHub Pages 發布。維運指令提供健康檢查、備份、還原與交易復原。
 
 ## 原始碼、正式資料與文件
 
@@ -42,6 +42,10 @@ Meridian-Schedule/
 ├── ingestion/                                   # 公開 CSV 行程匯入
 │   ├── __init__.py                              # Python 套件入口
 │   └── schedule_csv.py                          # 主流程：CSV 驗證、正規化與 ID 合併
+├── meridian-rss-worker/                         # Cloudflare 貼文快照服務
+│   ├── main.py                                  # FxTwitter 擷取、貼文正規化與 KV 快照
+│   ├── pyproject.toml                           # Worker 的 Python 版本與開發相依性
+│   └── wrangler.jsonc                           # Worker 入口、排程與 KV 綁定
 ├── processor/                                   # 共用資料模型、驗證與 storage 核心
 │   ├── __init__.py                              # Python 套件入口
 │   ├── models.py                                # Member／Event 資料模型
@@ -75,6 +79,7 @@ Meridian-Schedule/
     │       ├── revisions.json                   # 初始空歷史紀錄
     │       └── schedule.json                    # 虛構行程與狀態資料
     ├── test_maintenance.py                      # 只含 CSV／資料核心模組的 CLI 與 no-op 測試
+    ├── test_meridian_rss_worker.py               # Worker 貼文擷取、重試與快照保留測試
     ├── test_schedule_csv.py                     # CSV、穩定 ID、狀態與冪等匯入測試
     ├── test_site.cjs                            # 前端日期、篩選、連結與色系測試
     ├── test_storage.py                          # 直接驗證寫入、Revision、鎖、備份與復原

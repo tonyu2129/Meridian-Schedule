@@ -4,15 +4,17 @@
 
 檔案用途與完整目錄樹見 [專案檔案結構](docs/project-structure.md)。
 
-目前主流程：ChatGPT 將行程寫入 Google Sheet `schedule_ingestion`，GitHub Actions 每小時透過 Publish to Web 公開 CSV 讀取、驗證、去重及合併，有實際資料差異才提交並更新 Pages。GitHub 端不使用 Google Sheets API、Service Account、OAuth、X API 或 OpenAI API，也不回寫 Sheet；未新增正式環境相依套件。
+Cloudflare Worker 從 FxTwitter 擷取貼文並發布 JSON 快照。ChatGPT 讀取快照、判讀週表圖片，將確認的行程寫入 Google Sheet `schedule_ingestion`。GitHub Actions 每小時從 Publish to Web 下載公開 CSV，驗證、去重及合併後，只提交有差異的資料。匯入成功後，由 Pages workflow 檢查公開成員或行程是否有變動，再決定是否部署。
 
-ChatGPT 排程每次先讀取 GitHub `main` 的 [排程規則](docs/schedule-rules.md)，再依 [任務提示](docs/chatgpt-task.md) 從啟用成員的 Nitter RSS 找官方貼文，判讀週表圖片後同步行程。規則由 Git 維護，Google Sheet 保存待匯入的行程資料。
+將 [提示範本](docs/chatgpt-task.md) 複製到私人 ChatGPT 任務，填入完整的 `GET /meridian-rss.json` 網址及 Google Sheet 編輯連結。ChatGPT 每輪讀取 `main` 最新的 [排程規則](docs/schedule-rules.md)，從 `feeds[].posts[]` 取得貼文，用 `published_at` 確認發文時間、開啟 `image_urls` 判讀週表，並將貼文層的官方 X `source_url` 寫入 Sheet。成員層的 `source_url` 記錄 Worker 的擷取來源，沿用舊資料時可能仍是舊 RSS 網址。
 
-實驗用 [Cloudflare RSS Worker](meridian-rss-worker/) 每小時依名單順序從 FxTwitter 抓取全部啟用成員最近一頁的貼文。暫時失敗且允許重試時，等 60 秒重試同一位，最多重試兩次，處理完才隔 1 秒換下一位。排程會為後續成員的首次請求及寫入快照保留時間。手動 `POST /refresh` 同樣依序抓取及重試。
+[Cloudflare Worker](meridian-rss-worker/) 每小時依名單順序從 FxTwitter 抓取啟用成員最近一頁的貼文。暫時失敗且允許重試時，等 60 秒重試同一位，最多重試兩次，處理完才隔 1 秒換下一位。排程會為後續成員的首次請求及寫入快照保留時間。經授權的 `POST /refresh` 同樣依序抓取及重試。
 
-原有 `/meridian-rss.json` 連結發布 KV 中的快照。每位成員的 `posts` 排除轉貼與回覆，依貼文 ID 去重並保留本次回應中最新的 20 則，包含正文、圖片網址、台灣時間與原始 X 連結。首次抓到或整理後的貼文有變動時才更新該成員的 `collected_at`，抓取失敗時保留原資料與時間。根層的 `collected_at` 記錄整份快照最近一次產生的時間。
+`GET /meridian-rss.json` 讀取 KV 已保存的快照。每位成員的 `posts` 排除轉貼與回覆，依貼文 ID 去重，最多保留該頁最新的 20 則。當 `posts` 和成員層 `source_url` 都相同，Worker 會整筆沿用原有成員資料，包含 `collected_at`、`items_total` 和 `warnings`。
 
-公開 CSV 設定與離線範例見 [匯入操作手冊](docs/ingestion.md)。匯入 workflow 使用 Repository Variable `SCHEDULE_CSV_URL` 與內建 `GITHUB_TOKEN`。
+根層 `collected_at` 是快照產生時間，`errors` 記錄該份快照對應的成員抓取失敗。全部成員抓取失敗時，`GET` 仍可能讀到先前保存的快照。ChatGPT 應核對根層時間與 `errors`，並依 [排程規則](docs/schedule-rules.md#2-來源與檢查範圍) 處理空貼文、成員缺漏和來源涵蓋不足。
+
+`SCHEDULE_CSV_URL` 設為 Google Sheet 發布的公開 CSV 網址。匯入 workflow 使用內建 `GITHUB_TOKEN` 提交資料。公開 CSV 設定與離線範例見 [匯入操作手冊](docs/ingestion.md)。
 
 首頁預設使用台灣當日日期，切換「本週」可查看所選日期所在的一週。測試與離線 CSV 範例使用 `tests/fixtures/data/` 的虛構資料。
 
@@ -20,7 +22,9 @@ ChatGPT 排程每次先讀取 GitHub `main` 的 [排程規則](docs/schedule-rul
 
 ```mermaid
 flowchart LR
-    RSS[Nitter RSS] --> ChatGPT[ChatGPT 讀取貼文與判讀圖片]
+    FxTwitter[FxTwitter 貼文 JSON] --> Worker[Cloudflare Worker]
+    Worker --> Snapshot[KV 貼文快照 meridian-rss.json]
+    Snapshot --> ChatGPT[ChatGPT 讀取貼文與判讀圖片]
     ChatGPT --> Sheets[Google Sheet schedule_ingestion]
     Sheets --> CSV[Publish to Web 公開 CSV]
     CSV --> Actions[GitHub Actions 每小時讀取]
@@ -39,6 +43,7 @@ CSV 匯入直接更新指定資料目錄，使用檔案鎖、備份與交易復�
 
 | 位置 | 用途 |
 | --- | --- |
+| `meridian-rss-worker/` | 從 FxTwitter 擷取貼文、整理並發布 KV 快照 |
 | `ingestion/schedule_csv.py`、`scripts/import_schedule.py` | 公開 CSV 下載、時間／狀態正規化與依 ID 更新 |
 | `schemas/schedule_ingestion.schema.json`、`imported_ids.schema.json` | 正規化 CSV 列與儲存庫匯入 ID 格式 |
 | `examples/schedule-ingestion.csv` | 單一工作表的十欄離線範例，含明確 event_status |
@@ -57,7 +62,7 @@ CSV 匯入直接更新指定資料目錄，使用檔案鎖、備份與交易復�
 | `.github/workflows/` | CI、CSV 匯入、備份與 Pages 部署 |
 | `docs/operations.md` | 現行維運、備份、還原與故障復原說明 |
 
-沒有新增正式環境套件；Python 使用標準函式庫，前端使用原生 JavaScript。完整設定與目前限制請見 [操作手冊](docs/operations.md)。
+CSV 匯入與網站建置使用 Python 標準函式庫，前端使用原生 JavaScript。Worker 的 Python 版本與開發相依性另見 [Worker 設定](meridian-rss-worker/pyproject.toml)。CSV 維運方式見 [操作手冊](docs/operations.md)。
 
 ## 本機執行
 
@@ -147,7 +152,7 @@ Python 測試涵蓋事件狀態、時間配對驗證、取消／延期／恢復�
 ## 尚待上線驗證
 
 1. 建立 `schedule_ingestion`，發布為公開 CSV；只存放公開行程資訊。
-2. 依 [ChatGPT 排程任務設定](docs/chatgpt-task.md) 驗證規則、RSS 與圖片讀取及測試 Sheet 寫入，再切換每小時執行的正式任務。
+2. 確認 Worker 已綁定 `RSS_KV` 且能發布快照。將完整快照網址填入私人 ChatGPT 任務提示，驗證快照與圖片讀取、規則套用、測試 Sheet 寫入及回讀，再切換每小時執行的正式任務。
 3. 設定 Repository Variable `SCHEDULE_CSV_URL`、確認內建 Token 的資料寫入權限並啟用 Pages，手動執行 `Process ingestion` 驗證 CSV → JSON → Pages。
 4. 使用相同 CSV 再跑一次，確認沒有額外 commit；測試錯誤單列及 CSV 無法下載時保留原資料。
 

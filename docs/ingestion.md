@@ -1,6 +1,6 @@
 # 公開 CSV 匯入操作手冊
 
-依據 [現行規格](../SPEC.md)，主要流程為 Nitter RSS → ChatGPT 讀取貼文及判讀圖片 → Google Sheet `schedule_ingestion` → Publish to Web CSV → GitHub Actions → repository JSON → GitHub Pages。GitHub 端只執行公開 HTTP GET，不使用 Google Sheets API、Service Account、OAuth、X API 或 OpenAI API，也不回寫 Sheet。正式資料仍在 `data/`，網站不直接查詢 Sheet。
+依據 [現行規格](../SPEC.md)，Cloudflare Worker 從 FxTwitter 擷取貼文並發布 JSON 快照。ChatGPT 依私人提示中的網址讀取快照，判讀貼文和圖片後寫入 Google Sheet `schedule_ingestion`。Sheet 發布的公開 CSV 由 GitHub Actions 透過 HTTP GET 下載，匯入正式 `data/` JSON，再由 GitHub Pages 發布靜態網站。
 
 ## 建立工作表與公開 CSV
 
@@ -102,7 +102,7 @@ python -m scripts.build_site
 
 ## GitHub Actions 與 Pages
 
-1. 在 Settings → Secrets and variables → Actions → Variables 新增 `SCHEDULE_CSV_URL`，填公開 CSV 網址。不需要 Google Secrets、PAT 或額外 API Key。
+1. 在 Settings → Secrets and variables → Actions → Variables 新增 `SCHEDULE_CSV_URL`，填 Google Sheet 發布的公開 CSV 網址。完整的 Cloudflare 快照網址填在私人 ChatGPT 任務提示。
 2. 確認內建 `GITHUB_TOKEN` 可寫入 repository；分支保護若禁止 bot 直接推送，需由管理者調整允許的自動化寫入方式，流程不繞過保護。
 3. Settings → Pages 的 Source 選 GitHub Actions。
 4. 推送至 `main` 會自動觸發 **Process ingestion**，也可透過 `workflow_dispatch` 手動執行或 `new_ingestion` dispatch 觸發。定時排程維持台灣時間每小時第 17 分鐘（`cron: '17 * * * *'`、`timezone: 'Asia/Taipei'`），避開整點高峰。只有設定 CSV URL 且位於 main 才執行；定時觸發仍可能因 GitHub 排程負載而延遲或漏跑。
@@ -125,4 +125,4 @@ python -m scripts.backup_data recover
 
 ## 尚待外部設定與驗證
 
-本機測試使用合成 CSV 與網路 mock；實際工作表建立、Publish to Web、ChatGPT 讀取 RSS、判讀圖片及寫入 Sheet、Repository Variable、雲端 Actions 權限與 Pages 部署仍需在實際帳號驗證。匯入程式不會建立外部工作表或排程，CLI 不執行 Git 操作；資料提交由配置好的 workflow 處理。提示範本見 [ChatGPT 排程任務設定](chatgpt-task.md)。
+本機測試使用合成 CSV 與網路 mock。端到端驗收時，確認 Worker 能發布快照，ChatGPT 能讀取快照和圖片、判讀週表、寫入測試 Sheet 並回讀，再確認 Publish to Web 的 CSV 能由 Actions 匯入並發布到 Pages。工作表與排程由維護者設定，資料提交由配置好的 workflow 處理。提示範本見 [ChatGPT 排程任務設定](chatgpt-task.md)。

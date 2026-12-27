@@ -8,7 +8,13 @@
 2. 確認內建 `GITHUB_TOKEN` 可以依分支保護規則寫入資料；Pages Source 選 GitHub Actions。
 3. 執行 Process ingestion，檢查單列警告、資料差異與 Deploy GitHub Pages 的結果。
 
-CSV CLI 不自行 commit／push；workflow 有實際差異才提交。RSS 暫時無法讀取時，依排程規則保留受影響的既有行程。Sheet 失效時保留既有網站資料。GitHub 排程可能延遲，不代表每小時準時更新。
+CSV 資料提交由 workflow 在有實際差異時執行。Cloudflare 快照無法讀取時，ChatGPT 停止本輪寫入並回報。快照過舊、缺少成員、`errors` 列出抓取失敗或必要圖片無法核對時，依 [排程規則](schedule-rules.md#2-來源與檢查範圍) 保留受影響的既有行程。Sheet 失效時保留既有網站資料。GitHub 排程可能延遲。
+
+## Cloudflare 快照與刷新
+
+- ChatGPT 以私人任務提示中的 `GET /meridian-rss.json` 網址讀取已存快照。`GET 200` 表示 KV 有可回傳的內容。確認快照是否夠新時，核對根層 `collected_at`、`errors` 與最近一次 Worker 排程結果。
+- 手動刷新使用經授權的 `POST /refresh`。收到 `201` 表示新快照已寫入，仍可能有部分成員擷取失敗，應查看刷新摘要的 `errors`。如需看貼文，使用 `GET /meridian-rss.json`。
+- 全部成員擷取失敗時，Worker 保留舊快照。部分成員失敗時，`feeds_total` 可能因保留舊成員資料而等於 `members_total`。成員的 `collected_at`、`items_total` 和 `warnings` 可能沿用舊值，診斷本輪結果時以根層資訊和執行紀錄為準。
 
 ## 資料健康檢查
 
@@ -19,7 +25,7 @@ python -m scripts.health_check
 
 兩者都會讀取並驗證正式資料；健康檢查另檢查來源中 `manual_review` 或 `failed` 的筆數。正常回傳 `result=healthy` 及結束碼 0；資料損壞或待人工來源回傳 `result=unhealthy`、原因及非零碼。
 
-可用 `--data-dir` 指定資料目錄。RSS 與圖片讀取及 Sheet 權限須在實際排程環境驗證。見 [ChatGPT 排程任務設定](chatgpt-task.md)。
+可用 `--data-dir` 指定資料目錄。Cloudflare 快照與圖片讀取及 Sheet 權限須在實際排程環境驗證，完整快照網址由私人 ChatGPT 任務提示提供。見 [ChatGPT 排程任務設定](chatgpt-task.md)。
 
 ## 備份、還原與中斷復原
 

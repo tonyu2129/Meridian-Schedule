@@ -1,6 +1,6 @@
 # Meridian Schedule — VTuber 行程聚合器現行完整規格
 
-本文件說明現行主流程、資料契約、相容規則、失敗復原及驗收項目。外部排程、Sheet 寫入與 Pages 部署須在實際環境驗證。
+本文件說明現行主流程、資料契約、相容規則、失敗復原及驗收項目。Worker 快照、外部排程、Sheet 寫入與 Pages 部署須在實際環境驗證。
 
 ## 1. 專案目標
 
@@ -8,14 +8,14 @@
 
 系統需能：
 
-1. 由外部 ChatGPT 從 Nitter RSS 找官方貼文，依排程規則新增或更新可確認的行程，將疑義交人工確認。
-2. 理解文字與週表圖片，將可確認資訊寫成固定欄位。
+1. 由 Cloudflare Worker 從 FxTwitter 取得啟用成員的官方貼文，整理並發布 JSON 快照。
+2. 由外部 ChatGPT 讀取快照並判讀貼文及週表圖片，依排程規則新增或修正 Sheet 欄位，將疑義交人工確認。
 3. 由程式驗證、正規化、去重及合併，維護正式 JSON 與修改歷史。
 4. 在 GitHub Actions 有實際資料差異時提交資料，再由 GitHub Pages 發布靜態網站。
 5. 保留來源、事件 ID 與 Revision；單筆資訊不確定或外部來源失效時保留既有正式資料。
 6. 核心流程不以 X API、OpenAI API、Google Sheets API 或 Raspberry Pi 為必要條件。
 
-目前接受小時級同步，不要求秒級通知。整體新鮮度取決於 RSS 更新、Sheet 發布與 Actions 執行，不保證能找到每篇公告。
+ChatGPT 任務每 12 小時判讀週表並同步一次。Cloudflare Worker 和 GitHub Actions 的 CSV 匯入各有每小時排程。整體新鮮度取決於 FxTwitter 供應的貼文、Worker 快照、ChatGPT 任務、Sheet 發布與 Actions 執行。
 
 ## 2. 範圍與非目標
 
@@ -23,11 +23,11 @@
 
 目前不提供：
 
-- 公開後端服務、使用者登入、社群／聊天室、複雜權限、完整資料庫或獨立手機 App。
+- 行程網站的互動式後端、使用者登入、社群／聊天室、複雜權限、完整資料庫或獨立手機 App。
 - Discord 私人伺服器蒐集、YouTube／Twitch 自動蒐集 adapter、秒級 X 通知或不漏貼文保證。
 - 本機大型模型、自行訓練 Vision 模型或強制 OCR；YouTube 待機室不是唯一排程依據。
 - CSV `operation`、`schedule_version`、明確刪除、整張週表替換或模糊比對後自動覆寫。
-- Google 認證、Sheet 狀態回寫、程式內文字／圖片 Parser、AI API Provider、提案採用／PR 發佈或 confidence 核准門檻。
+- CSV 匯入端的 Google 認證與 Sheet 狀態回寫、程式內週表語意判讀、AI API Provider、提案採用／PR 發佈或 confidence 核准門檻。
 
 `cancelled`、`postponed` 是正式事件狀態，可透過 CSV 更新；取消保留事件，不等同刪除。其他平台可作為已由外部確認的公開來源 URL，不表示儲存庫已實作其自動蒐集功能。
 
@@ -42,7 +42,7 @@
 | 失敗保留資料 | 下載／結構／交易失敗保留既有資料；單列錯誤略過，不妨礙其他有效列 |
 | 冪等 | 相同有效輸入重跑不改時間戳、不新增歷史、備份或無意義 commit |
 | 可追溯 | 每個正式事件與 Revision 均有同成員的來源紀錄；來源變更保留舊紀錄 |
-| 低相依性 | Python 標準函式庫與原生 HTML／CSS／JavaScript；正式環境目前無額外套件 |
+| 低相依性 | CSV 匯入與網站建置使用 Python 標準函式庫，前端使用原生 HTML／CSS／JavaScript，Worker 使用 Cloudflare Python Workers 執行環境 |
 
 「不新增 API 使用費」是核心架構的限制；ChatGPT 訂閱、網路、既有硬體及託管服務額度仍各自受實際帳號條件限制。
 
@@ -50,8 +50,10 @@
 
 ```mermaid
 flowchart TD
-    Source[官方公開貼文與週表圖片] --> RSS[Nitter RSS]
-    RSS --> Discovery[外部 ChatGPT 擷取與判讀]
+    Source[官方公開貼文與週表圖片] --> FxTwitter[FxTwitter 貼文 JSON]
+    FxTwitter --> Worker[Cloudflare Worker]
+    Worker --> Snapshot[KV 貼文快照 meridian-rss.json]
+    Snapshot --> Discovery[外部 ChatGPT 判讀貼文與圖片]
     Source --> Manual[人工整理]
     Manual --> Sheet
     Discovery --> Sheet[Google Sheet schedule_ingestion]
@@ -69,7 +71,8 @@ flowchart TD
 
 | 元件 | 責任 |
 | --- | --- |
-| 外部 ChatGPT／人工 | ChatGPT 讀取 GitHub 最新排程規則及啟用成員的 Nitter RSS，判讀官方週表並同步 Sheet；人工處理疑義 |
+| Cloudflare Worker | 讀取 GitHub `main` 的啟用成員名單，每小時抓取 FxTwitter 貼文，整理後寫入 KV 並發布 JSON 快照 |
+| 外部 ChatGPT／人工 | ChatGPT 依私人任務提示讀取快照，套用 GitHub 最新排程規則判讀官方週表、寫入 Sheet 並回讀確認。人工處理疑義 |
 | Google Sheet | 公開 ingestion buffer 與人工作業介面；不當作網站資料庫 |
 | CSV importer | 下載／讀檔、欄位驗證、正規化、依 ID 合併、防重複、來源／Revision／receipt 維護 |
 | 共用 storage／validation | 資料關聯、檔案鎖、備份、交易失敗回復及中斷復原 |
@@ -82,6 +85,7 @@ CSV 的確定性合併位於 `ingestion/schedule_csv.py`，使用共用正式資
 
 | 位置 | 用途 |
 | --- | --- |
+| `meridian-rss-worker/` | FxTwitter 貼文擷取、正規化、KV 快照及 Cloudflare 部署設定 |
 | `ingestion/schedule_csv.py`、`scripts/import_schedule.py` | 現行 CSV 主流程與 CLI |
 | `processor/models.py`、`schemas.py`、`validate.py`、`storage.py` | 資料模型、Schema、跨檔驗證、鎖與交易 |
 | `data/` | `members.json`、`schedule.json`、`posts.json`、`revisions.json`、`imported_ids.json` |
@@ -207,7 +211,24 @@ JSON Schema 使用 Draft 2020-12 格式。實際驗證器只支援專案現用�
 
 ## 7. 外部發現與 Sheet 寫入
 
-外部 ChatGPT 作業依 [提示範本](docs/chatgpt-task.md) 設定，建議每小時執行。每次以 GitHub `main` 最新的 [排程規則](docs/schedule-rules.md) 讀取 RSS、判定貼文與附圖、去重、更新及回讀。行程來源保存官方 X 貼文網址。匯入器收到 CSV 後依第 8 至 13 節驗證及合併。
+Worker 依 GitHub `main` 的成員名單順序，從 FxTwitter 查詢啟用成員各自最近一頁貼文。Worker 排除轉貼與回覆，再依 `post_id` 去重，每名成員最多保留該頁最新的 20 則。`GET /meridian-rss.json` 讀取 `RSS_KV` 已保存的快照。經授權的 `POST /refresh` 執行擷取，成功時回傳 HTTP 201 與刷新摘要，貼文清單由 `GET` 提供。
+
+| 欄位 | 意義 |
+| --- | --- |
+| 根層 `collected_at` | Worker 在該輪完成擷取後記錄的快照產生時間。舊快照仍保有原來的時間 |
+| `members_total`、`feeds_total` | 該輪的啟用成員數，以及快照內實際保存的成員資料筆數。`feeds_total` 包含沿用的舊資料 |
+| 根層 `errors` | 該份快照對應的成員擷取失敗清單。部分成員失敗時，若仍有同一組 `member_id` 與 `account` 的舊資料可用，該成員仍會出現在 `feeds[]` |
+| 成員層 `collected_at`、`items_total`、`warnings` | 已存貼文的內容時間、篩選前的回應項目數、貼文解析警告。當 `posts` 和成員層 `source_url` 都相同時，Worker 會沿用整筆資料。若貼文相同但擷取來源變動，會保留舊內容時間並更新其他欄位 |
+| `feeds[].source_url`、`feeds[].posts[].source_url` | 前者是成員資料的擷取來源，舊資料可能仍保存歷史 RSS 網址。後者是寫入 Sheet 的官方 X 單篇貼文網址 |
+| `feeds[].posts[]` | 篩選後的貼文清單。`post_id` 為數字字串，`published_at` 是原發文時間，`image_urls` 可以是空陣列 |
+
+若 FxTwitter 回傳有效但為空的 `results` 陣列，或貼文全部被正常篩除且沒有解析警告，本輪可保存 `posts: []`，取代原本的貼文清單。若有解析警告且無任何可用貼文，該次擷取會列為成員失敗。全部成員擷取失敗時，Worker 保留上一份快照，`GET` 仍可回傳已存的內容。
+
+外部 ChatGPT 任務每 12 小時執行一次。將 [提示範本](docs/chatgpt-task.md) 複製到私人任務，填入完整的 Cloudflare 快照網址及 Google Sheet 編輯連結。每輪讀取 `main` 最新的 [排程規則](docs/schedule-rules.md)，依規則判定事件、去重、更新及寫後回讀。
+
+- 從 `feeds[].posts[]` 讀取貼文，以 `published_at` 確認發文時間，用 `text` 和 `image_urls` 判讀週表與修正公告。空的 `image_urls` 仍可用文字核對公告。將貼文層的官方 X `source_url` 寫入 Sheet。
+- 檢查整份快照的 `collected_at`、成員是否齊全及根層 `errors`，再依 `published_at` 判斷實際涵蓋範圍。快照無法讀取時停止本輪寫入。快照過舊或部分成員資料不足時，回報受影響的成員並依排程規則保留既有行程。仍有可確認的行程時，可依規則處理。
+- Sheet 透過 Publish to Web 發布公開 CSV。匯入器收到 CSV 後依第 8 至 13 節驗證及合併。
 
 Google Sheet 主表名稱為 `schedule_ingestion`。建議 ID、日期、時間、URL 與時間戳欄設純文字。
 
@@ -434,11 +455,13 @@ Pages 使用 `workflow_run` 銜接成功匯入，處理內建 `GITHUB_TOKEN` 資
 
 ## 17. 執行環境、設定與安全
 
-需求 Python 3.11+；前端測試需 Node.js 22+。無需 `pip install`、`npm install` 或正式環境 framework。程式不自動載入 `.env`，由 shell 提供環境變數。
+CSV 匯入與網站建置使用 Python 3.11+，前端測試需 Node.js 22+。這些指令使用 Python 標準函式庫與原生 JavaScript，由 shell 提供環境變數。Cloudflare Worker 子專案宣告 Python 3.13+，開發相依性為 `workers-py`。
 
 | 設定 | 用途與範圍 |
 | --- | --- |
-| `SCHEDULE_CSV_URL` | 主流程公開 CSV URL，GitHub Repository Variable；CLI 也可 `--url` 或 `--input` |
+| 快照網址 | 填在私人 ChatGPT 任務提示，指向 Worker 提供的 `GET /meridian-rss.json` |
+| `RSS_KV` | Cloudflare Worker 讀寫貼文快照的 KV 綁定 |
+| `SCHEDULE_CSV_URL` | Google Sheet 發布的公開 CSV 網址，設為 GitHub Repository Variable。CLI 也可使用 `--url` 或 `--input` |
 | 內建 `GITHUB_TOKEN` | workflow 的資料寫入及 Pages 權限；按 job 配置最小需要權限 |
 
 公開 CSV 只能包含可公開資料；API Key、Token、密碼、憑證、Email 或私人帳號不可寫入或提交。`.env`、本機資料庫、鎖、交易狀態與備份不納入 Git。
@@ -461,7 +484,9 @@ CSV CLI 成功回傳 JSON：`result`、`rows`、`imported`、`duplicates`、`inv
 | 鎖衝突／未完成交易 | 停止；等待其他程序或先 recover，不繞過保護 |
 | 寫入失敗 | 回復整批原始資料與 receipt；強制中止後先 recover |
 | CSV push 失敗 | workflow 失敗，下次從最新 main 重新匯入 |
-| RSS 無法讀取或涵蓋不足 | 回報受影響帳號，保留上次完整成功檢查時間；繼續處理已確認的行程 |
+| Worker 全部成員抓取失敗 | 保留上一次成功寫入的快照，排程記錄失敗。`GET` 仍可能成功回傳舊快照 |
+| 快照無法讀取或解析 | 停止本輪寫入並回報 |
+| 快照過舊、缺少成員，或 `errors` 列出抓取失敗 | 回報受影響成員並保留其既有行程與上次完整成功檢查時間。可繼續處理其他有可靠來源的行程 |
 | 外部 ChatGPT／Sheet 不可用 | 保留正式網站資料，不推定任何事件狀態；外部端回報缺少工具／權限 |
 
 CSV CLI 沒有內建多次下載重試；由人工重跑或等待下一次排程。
@@ -498,6 +523,7 @@ python -m scripts.build_site
 
 | 範圍 | 必要案例與預期 |
 | --- | --- |
+| Worker 快照 | 啟用成員依序擷取、貼文正規化、部分抓取失敗時沿用舊貼文、全部失敗時保留既有快照 |
 | CSV 批次與修正 | 同來源多列新增、同 ID 改時間、明確取消／延期／恢復、無效列略過及舊資料保留 |
 | CSV 結構與正規化 | 必要／未知／重複標題、BOM／引號／換行、大小上限、錯誤單列略過、日期時間及跨年可重現 |
 | 事件識別與更新 | 同 ID 修改允許欄位、保留建立時間、拒絕換成員、來源更新、receipt 不鎖定、防重複及碰撞 |
@@ -507,7 +533,7 @@ python -m scripts.build_site
 | 色系 | 系統預設、切換保存及重載、系統變動、儲存遭封鎖 |
 | 獨立資料維運 | 只含 CSV／資料核心模組的副本執行匯入、歷史／receipt、驗證、健康檢查、no-op、備份、還原與復原 |
 
-外部服務測試使用 mock。RSS、圖片讀取、Google Sheet 寫入及雲端部署須在實際環境驗收。正式資料與測試 fixtures 分離，不將虛構基準複製回 `data/`。
+外部服務測試使用 mock。Worker 部署、ChatGPT 讀取快照與圖片、Google Sheet 寫入及 Pages 部署須在實際環境驗收。正式資料與測試 fixtures 分離，不將虛構基準複製回 `data/`。
 
 人工 UI 驗證使用 320px／375px／390px 及桌面寬度檢查深淺色無溢出、兩區獨立摺疊與摘要數量、本週日期框週一、團體加選保留成員、日期／成員／狀態篩選、狀態語意、來源與平台連結；用 Tab／Enter／空白鍵操作；切換色系並重載；中斷資料載入確認錯誤與色系開關。iPhone Safari 另驗證日期框邊界與原生日期選擇器，手機實機及外部端到端驗證需另外記錄。
 
@@ -518,7 +544,7 @@ python -m scripts.build_site
 | 階段 | 儲存庫已有 | 驗收仍需確認 |
 | --- | --- | --- |
 | 靜態資料與網站 | Schema、跨檔驗證、今日／本週／成員／狀態、色系與連結 | 實際 Pages、手機實機及無障礙操作 |
-| 外部擷取 | ChatGPT 的 RSS 規則與提示、固定 CSV 格式 | 實際排程讀取 RSS、判讀圖片及寫入測試 Sheet |
+| 外部擷取 | FxTwitter Worker、KV 快照、ChatGPT 排程規則與固定 CSV 格式 | Worker 發布快照，實際 ChatGPT 任務能讀取快照與圖片、判讀週表、寫入測試 Sheet 並回讀 |
 | 自動匯入與部署 | CSV CLI、Actions、條件提交、Pages 銜接 | 公開 CSV、變數、Token／分支權限與 workflow 實跑 |
 | identity 與事件修正 | 穩定 ID、可更新欄位、六狀態、來源及完整歷史 | Sheet 與正式 ID／來源的一致性 |
 | 維運 | 鎖、備份、交易復原、健康檢查 | 外部備援、告警管道與長期運作 |
@@ -541,8 +567,8 @@ python -m scripts.build_site
 
 1. 驗證正式成員、來源與行程，執行第 20 節命令。
 2. 建立 Sheet、成員對照／保護範圍／下拉選單並發布指定工作表為公開 CSV。
-3. 在有來源讀取、圖片理解與 Sheet 寫入權限的環境手動驗證外部提示，再配置小時排程；工具不可用時採人工 CSV。
-4. 設定 Repository Variable `SCHEDULE_CSV_URL`，確認內建 Token 可寫入及分支保護允許預期流程。
+3. 在 Cloudflare 部署 `meridian-rss-worker/`，綁定 `RSS_KV`，確認 Worker 能擷取 FxTwitter 貼文並發布快照。將完整快照網址填在私人 ChatGPT 任務提示，驗證能讀取快照和圖片，以及寫入測試 Sheet 並回讀，再將 ChatGPT 任務設為每 12 小時執行一次。需要人工補入時使用本機 CSV。
+4. 將 Google Sheet 公開 CSV 網址設為 Repository Variable `SCHEDULE_CSV_URL`，確認內建 Token 可寫入及分支保護允許預期流程。
 5. Pages Source 選 GitHub Actions，手動執行 Process ingestion；檢查警告、資料差異與部署結果。
 6. 驗證網站實際來源、狀態、篩選與手機畫面，並建立持續備份／故障通知方式。
 
@@ -577,8 +603,8 @@ python -m http.server 8000 --bind 127.0.0.1 --directory dist
 
 ## 23. 已知限制與待實測項目
 
-- 儲存庫提供外部 ChatGPT 排程提示。正式切換前，須在實際排程環境驗證 RSS、圖片與測試 Sheet 的存取，並保留人工整理行程的途徑。
-- Nitter RSS 可能延遲、暫時無法存取或缺少較舊貼文。檢查範圍不足時依排程規則回報，保留受影響的既有行程。
+- 正式切換前，須在實際排程環境驗證快照、圖片與測試 Sheet 的存取，並保留人工整理行程的途徑。
+- Worker 每輪只查詢各成員最近一頁，快照可用的貼文範圍取決於 FxTwitter 回應。快照過舊或範圍不足時，依排程規則回報並保留受影響的既有行程。
 - CSV 沒有原始公告時間、獨立 confidence、直播 URL、operation 或 schedule_version；不進行公告新舊排序。人工修正時須避免將舊公告內容寫回相同事件；`created_at` 僅供建立時間及日期推算，不是版本號。
 - CSV 無 `sudden_stream` 分類欄；正式 schema 與既有歷史保留突發 origin，但 CSV 沒有新增此分類的輸入欄位。
 - Sheet 列／正式事件 ID 不一致時需人工核對。receipt 不能可靠反推對應，Importer 不自動重編或以 natural key 重新命名。
