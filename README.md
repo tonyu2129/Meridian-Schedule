@@ -8,7 +8,7 @@
 
 ChatGPT 排程每次先讀取 GitHub `main` 的 [排程規則](docs/schedule-rules.md)，再依 [任務提示](docs/chatgpt-task.md) 從啟用成員的 Nitter RSS 找官方貼文，判讀週表圖片後同步行程。規則由 Git 維護，Google Sheet 保存待匯入的行程資料。
 
-實驗用 [Cloudflare RSS Worker](experiments/meridian-rss-worker/) 每小時依名單順序從 FxTwitter 抓取全部啟用成員最近一頁的貼文。暫時失敗且允許重試時，等 60 秒重試同一位，最多重試兩次，處理完才隔 1 秒換下一位。排程會為後續成員的首次請求及寫入快照保留時間。手動 `POST /refresh` 同樣依序抓取及重試。
+實驗用 [Cloudflare RSS Worker](meridian-rss-worker/) 每小時依名單順序從 FxTwitter 抓取全部啟用成員最近一頁的貼文。暫時失敗且允許重試時，等 60 秒重試同一位，最多重試兩次，處理完才隔 1 秒換下一位。排程會為後續成員的首次請求及寫入快照保留時間。手動 `POST /refresh` 同樣依序抓取及重試。
 
 原有 `/meridian-rss.json` 連結發布 KV 中的快照。每位成員的 `posts` 排除轉貼與回覆，依貼文 ID 去重並保留本次回應中最新的 20 則，包含正文、圖片網址、台灣時間與原始 X 連結。首次抓到或整理後的貼文有變動時才更新該成員的 `collected_at`，抓取失敗時保留原資料與時間。根層的 `collected_at` 記錄整份快照最近一次產生的時間。
 

@@ -9,7 +9,7 @@ from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-WORKER_PATH = Path(__file__).resolve().parents[1] / "experiments" / "meridian-rss-worker" / "main.py"
+WORKER_PATH = Path(__file__).resolve().parents[1] / "meridian-rss-worker" / "main.py"
 MEMBERS_URL = "https://raw.githubusercontent.com/tonyu2129/Meridian-Schedule/main/data/members.json"
 KOYUKI_TIMELINE = "https://api.fxtwitter.com/2/profile/Koyuki_TeRaz/statuses?count=20"
 SACHI_TIMELINE = "https://api.fxtwitter.com/2/profile/Sachi_TeRaz/statuses?count=20"
