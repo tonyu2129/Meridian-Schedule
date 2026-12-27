@@ -1,4 +1,4 @@
-"""Fetch enabled artists' RSS feeds and publish one JSON snapshot."""
+"""Fetch enabled artists' FxTwitter timelines and publish one JSON snapshot."""
 
 import asyncio
 import json
@@ -8,28 +8,27 @@ from email.utils import parsedate_to_datetime
 from hmac import compare_digest
 from html import escape
 from html.parser import HTMLParser
+from time import monotonic
 from urllib.parse import urlsplit
-from xml.parsers.expat import ExpatError
 
-import xmltodict
 from workers import Response, WorkerEntrypoint, fetch
 
 MEMBERS_URL = "https://raw.githubusercontent.com/tonyu2129/Meridian-Schedule/main/data/members.json"
-NITTER_URL = "https://nitter.gq"
+FXTWITTER_URL = "https://api.fxtwitter.com/2/profile"
 SNAPSHOT_KEY = "meridian-rss.json"
 REQUEST_TIMEOUT = 15
 REQUEST_INTERVAL = 1
 RETRY_INTERVAL = 60
 MAX_ATTEMPTS = 3
+CRON_MAX_SECONDS = 15 * 60
+SNAPSHOT_TIME_RESERVE = 15
 POSTS_PER_MEMBER = 20
-MAX_RSS_BYTES = 2 * 1024 * 1024
-MAX_XML_DEPTH = 64
+MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 TAIPEI = timezone(timedelta(hours=8))
 JSON_HEADERS = {"Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store"}
 USERNAME = re.compile(r"[A-Za-z0-9_]+")
 POST_PATH = re.compile(r"/(?P<author>[A-Za-z0-9_]+)/status/(?P<post_id>[0-9]+)/?")
 HTML_WHITESPACE = re.compile(r"[ \t\r\n\f]+")
-XML_DOCTYPE = re.compile(r"\A(?:\s|\ufeff|<\?(?:(?!\?>).)*\?>|<!--(?:(?!-->).)*-->)*<!DOCTYPE\b", re.DOTALL)
 
 
 def json_response(value, *, status=200, headers=None):
@@ -38,6 +37,16 @@ def json_response(value, *, status=200, headers=None):
         status=status,
         headers=JSON_HEADERS | (headers or {}),
     )
+
+
+def is_post_image(source):
+    if not isinstance(source, str):
+        return False
+    try:
+        url = urlsplit(source)
+    except ValueError:
+        return False
+    return url.scheme == "https" and url.netloc == "pbs.twimg.com" and url.path.startswith("/media/")
 
 
 class PostDescription(HTMLParser):
@@ -56,13 +65,8 @@ class PostDescription(HTMLParser):
             self.text_parts.append("\n")
         if tag == "img":
             source = dict(attrs).get("src")
-            if source:
-                try:
-                    url = urlsplit(source)
-                except ValueError:
-                    return
-                if url.scheme == "https" and url.netloc == "pbs.twimg.com" and url.path.startswith("/media/"):
-                    self.images.append(source)
+            if is_post_image(source):
+                self.images.append(source)
 
     def handle_endtag(self, tag):
         if self.in_post and tag == "p":
@@ -155,20 +159,12 @@ def normalize_post(item, account, feed_host):
     }
 
 
-def normalize_channel(channel, account):
-    raw_link = channel.get("link") if isinstance(channel, dict) else None
-    if not isinstance(raw_link, str):
-        raise ValueError("RSS is missing the channel link")
-    profile = urlsplit(raw_link.strip())
-    if profile.scheme != "https" or not profile.netloc or profile.path.strip("/").casefold() != account.casefold():
-        raise ValueError("RSS channel account does not match")
-
-    items = channel.get("item", [])
+def summarize_posts(items, parse_item):
     posts = {}
     warnings = []
     for index, item in enumerate(items, start=1):
         try:
-            post = normalize_post(item, account, profile.netloc.casefold())
+            post = parse_item(item)
         except (OverflowError, ValueError) as error:
             warnings.append(f"Post {index}: {error}")
             continue
@@ -178,26 +174,73 @@ def normalize_channel(channel, account):
     return {"items_total": len(items), "posts": ordered[:POSTS_PER_MEMBER], "warnings": warnings}
 
 
-def check_xml_depth(path, key, value):
-    if len(path) > MAX_XML_DEPTH:
-        raise ValueError("RSS exceeds the maximum nesting depth")
-    return key, value
+def normalize_legacy_channel(channel, account):
+    raw_link = channel.get("link") if isinstance(channel, dict) else None
+    if not isinstance(raw_link, str):
+        raise ValueError("RSS is missing the channel link")
+    profile = urlsplit(raw_link.strip())
+    if profile.scheme != "https" or not profile.netloc or profile.path.strip("/").casefold() != account.casefold():
+        raise ValueError("RSS channel account does not match")
+    host = profile.netloc.casefold()
+    return summarize_posts(channel.get("item", []), lambda item: normalize_post(item, account, host))
 
 
-def parse_rss(xml, account):
-    if len(xml.encode("utf-8")) > MAX_RSS_BYTES:
-        raise ValueError("RSS exceeds the maximum size")
+def normalize_fxtwitter_post(item, account):
+    if not isinstance(item, dict):
+        raise ValueError("Invalid FxTwitter post")
+    if item.get("reposted_by") or item.get("replying_to"):
+        return None
 
-    if XML_DOCTYPE.match(xml):
-        raise ValueError("RSS must not contain a document type")
+    author = item.get("author")
+    screen_name = author.get("screen_name") if isinstance(author, dict) else None
+    if not isinstance(screen_name, str) or screen_name.casefold() != account.casefold():
+        raise ValueError("Post author does not match the account")
+    post_id = item.get("id")
+    if not isinstance(post_id, str) or not post_id.isascii() or not post_id.isdecimal():
+        raise ValueError("Invalid post ID")
 
-    document = xmltodict.parse(xml, force_list=("item",), postprocessor=check_xml_depth)
+    timestamp = item.get("created_timestamp")
+    if type(timestamp) not in (int, float):
+        raise ValueError("Missing publication time")
+    try:
+        published_at = datetime.fromtimestamp(timestamp, TAIPEI)
+    except (OverflowError, OSError, ValueError) as error:
+        raise ValueError("Publication time is out of range") from error
 
-    rss = document.get("rss")
-    channel = rss.get("channel") if isinstance(rss, dict) else None
-    summary = normalize_channel(channel, account)
+    raw_text = item.get("text")
+    text = raw_text.strip() if isinstance(raw_text, str) else ""
+    media = item.get("media")
+    photos = media.get("photos") if isinstance(media, dict) else None
+    image_urls = []
+    if isinstance(photos, list):
+        for photo in photos:
+            source = photo.get("url") if isinstance(photo, dict) else None
+            if is_post_image(source):
+                image_urls.append(source)
+    if not text and not image_urls:
+        raise ValueError("Post has no text or photos")
+
+    return {
+        "post_id": post_id,
+        "author": account,
+        "published_at": published_at.isoformat(),
+        "text": text,
+        "image_urls": list(dict.fromkeys(image_urls)),
+        "source_url": f"https://x.com/{account}/status/{post_id}",
+        "is_pinned": item.get("is_pinned") is True,
+    }
+
+
+def parse_fxtwitter(raw, account):
+    if len(raw.encode("utf-8")) > MAX_RESPONSE_BYTES:
+        raise ValueError("FxTwitter response exceeds the maximum size")
+    payload = json.loads(raw)
+    items = payload.get("results") if isinstance(payload, dict) and payload.get("code") == 200 else None
+    if not isinstance(items, list):
+        raise ValueError("Invalid FxTwitter timeline")
+    summary = summarize_posts(items, lambda item: normalize_fxtwitter_post(item, account))
     if summary["warnings"] and not summary["posts"]:
-        raise ValueError("RSS has no usable posts")
+        raise ValueError("FxTwitter timeline has no usable posts")
     return summary
 
 
@@ -229,7 +272,7 @@ def previous_feeds(raw):
         existing = {"collected_at": snapshot["collected_at"]} | feed
         rss = existing.pop("rss", None)
         if rss is not None:
-            existing.update(normalize_channel(rss["channel"], existing["account"]))
+            existing.update(normalize_legacy_channel(rss["channel"], existing["account"]))
         previous[existing["member_id"], existing["account"]] = existing
     return previous
 
@@ -251,40 +294,40 @@ def can_retry_http(upstream):
 
 async def fetch_feed(member):
     member_id, account = member
-    source_url = f"{NITTER_URL}/{account}/rss"
+    source_url = f"{FXTWITTER_URL}/{account}/statuses?count={POSTS_PER_MEMBER}"
     feed = {"member_id": member_id, "account": account, "source_url": source_url}
     try:
         async with asyncio.timeout(REQUEST_TIMEOUT):
-            upstream = await fetch(source_url, headers={"Accept": "application/rss+xml, application/xml"})
+            upstream = await fetch(source_url, headers={"Accept": "application/json", "User-Agent": "Meridian-Schedule"})
             if upstream.status != 200:
                 return feed | {"error": "upstream_http_error", "upstream_status": upstream.status}, can_retry_http(upstream)
-            xml = await upstream.text()
+            raw = await upstream.text()
     except Exception:
         return feed | {"error": "upstream_fetch_failed"}, True
 
     try:
-        return feed | parse_rss(xml, account), False
-    except (ExpatError, ValueError):
-        return feed | {"error": "invalid_rss"}, False
+        return feed | parse_fxtwitter(raw, account), False
+    except ValueError:
+        return feed | {"error": "invalid_fxtwitter_response"}, False
 
 
-async def collect_feeds(members):
-    results = {}
-    pending = members
-    for attempt in range(MAX_ATTEMPTS):
-        retries = []
-        for index, member in enumerate(pending):
-            if index:
-                await asyncio.sleep(REQUEST_INTERVAL)
+async def collect_feeds(members, *, deadline):
+    results = []
+    for index, member in enumerate(members):
+        if index:
+            await asyncio.sleep(REQUEST_INTERVAL)
+        remaining = len(members) - index - 1
+        # Reserve time for one attempt per remaining member before taking another retry.
+        retry_deadline = deadline - remaining * (REQUEST_INTERVAL + REQUEST_TIMEOUT)
+        for attempt in range(1, MAX_ATTEMPTS + 1):
             result, retryable = await fetch_feed(member)
-            results[member] = result
-            if retryable:
-                retries.append(member)
-        if not retries or attempt + 1 == MAX_ATTEMPTS:
-            break
-        await asyncio.sleep(RETRY_INTERVAL)
-        pending = retries
-    return results.values()
+            if not retryable or attempt == MAX_ATTEMPTS:
+                break
+            if monotonic() + RETRY_INTERVAL + REQUEST_TIMEOUT > retry_deadline:
+                break
+            await asyncio.sleep(RETRY_INTERVAL)
+        results.append(result)
+    return results
 
 
 class Default(WorkerEntrypoint):
@@ -303,7 +346,8 @@ class Default(WorkerEntrypoint):
         return json_response({"error": "not_found"}, status=404)
 
     async def scheduled(self, controller, env, ctx):
-        receipt, status = await self.update_snapshot()
+        deadline = monotonic() + CRON_MAX_SECONDS - SNAPSHOT_TIME_RESERVE
+        receipt, status = await self.update_snapshot(deadline=deadline)
         if status != 201:
             log = {
                 "event": "scheduled_rss_refresh_failed",
@@ -345,7 +389,7 @@ class Default(WorkerEntrypoint):
         receipt.pop("exception_type", None)
         return json_response(receipt, status=status)
 
-    async def update_snapshot(self):
+    async def update_snapshot(self, *, deadline=float("inf")):
         try:
             async with asyncio.timeout(REQUEST_TIMEOUT):
                 upstream = await fetch(MEMBERS_URL, headers={"Accept": "application/json"})
@@ -359,7 +403,7 @@ class Default(WorkerEntrypoint):
         except ValueError:
             return {"error": "invalid_members"}, 502
 
-        results = await collect_feeds(members)
+        results = await collect_feeds(members, deadline=deadline)
         feeds = [result for result in results if "posts" in result]
         errors = [result for result in results if "error" in result]
         if errors and not feeds:
@@ -380,9 +424,12 @@ class Default(WorkerEntrypoint):
         for feed in feeds:
             member = (feed["member_id"], feed["account"])
             previous = feeds_by_member.get(member)
+            updated_at = collected_at
             if previous is not None and previous.get("posts") == feed["posts"]:
-                continue
-            feeds_by_member[member] = feed | {"collected_at": collected_at}
+                if previous.get("source_url") == feed["source_url"]:
+                    continue
+                updated_at = previous["collected_at"]
+            feeds_by_member[member] = feed | {"collected_at": updated_at}
         feeds = [feeds_by_member[member] for member in members if member in feeds_by_member]
 
         receipt = {

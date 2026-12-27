@@ -11,28 +11,28 @@ from unittest.mock import AsyncMock, patch
 
 WORKER_PATH = Path(__file__).resolve().parents[1] / "experiments" / "meridian-rss-worker" / "main.py"
 MEMBERS_URL = "https://raw.githubusercontent.com/tonyu2129/Meridian-Schedule/main/data/members.json"
-KOYUKI_RSS = "https://nitter.gq/Koyuki_TeRaz/rss"
-SACHI_RSS = "https://nitter.gq/Sachi_TeRaz/rss"
+KOYUKI_TIMELINE = "https://api.fxtwitter.com/2/profile/Koyuki_TeRaz/statuses?count=20"
+SACHI_TIMELINE = "https://api.fxtwitter.com/2/profile/Sachi_TeRaz/statuses?count=20"
 MEMBERS = [
     {"id": "koyuki_teraz", "x_username": "Koyuki_TeRaz", "enabled": True},
     {"id": "sachi_teraz", "x_username": "Sachi_TeRaz", "enabled": True},
     {"id": "ksp", "x_username": "KSPKSP01", "enabled": False},
 ]
-RSS = """<?xml version="1.0" encoding="UTF-8"?>
-<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:atom="http://www.w3.org/2005/Atom">
-  <channel>
-    <atom:link href="https://nitter.gq/Koyuki_TeRaz/rss" rel="self" />
-    <link>https://nitter.gq/Koyuki_TeRaz</link>
-    <item>
-      <link>https://nitter.gq/Koyuki_TeRaz/status/123</link>
-      <pubDate>Mon, 07 Dec 2026 08:00:55 GMT</pubDate>
-      <dc:creator>@Koyuki_TeRaz</dc:creator>
-      <guid isPermaLink="false">123</guid>
-      <category>週表</category><category>直播</category>
-      <description><![CDATA[<p>週表 &amp; 測試</p><img src="https://pbs.twimg.com/media/schedule.jpg" />]]></description>
-    </item>
-  </channel>
-</rss>"""
+
+
+def fx_post(account="Koyuki_TeRaz", **fields):
+    return {
+        "id": "123",
+        "author": {"screen_name": account},
+        "created_timestamp": 1796630455,
+        "text": "週表 & 測試",
+        "media": {"photos": [{"url": "https://pbs.twimg.com/media/schedule.jpg"}]},
+        **fields,
+    }
+
+
+def timeline(*posts, code=200):
+    return json.dumps({"code": code, "results": posts})
 
 
 class Response:
@@ -54,10 +54,6 @@ def load_worker():
     return module
 
 
-@unittest.skipUnless(
-    importlib.util.find_spec("xmltodict"),
-    "Install the optional RSS Worker's dependencies to run its tests",
-)
 class MeridianRssWorkerTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.module = load_worker()
@@ -72,14 +68,18 @@ class MeridianRssWorkerTests(unittest.IsolatedAsyncioTestCase):
         request = SimpleNamespace(url="https://worker.example.invalid" + path, method=method, headers=headers)
         return await self.worker.fetch(request)
 
-    def set_sources(self, *, members=MEMBERS, first=(200, RSS), second=None):
+    def set_sources(self, *, members=MEMBERS, first=None, second=None):
+        if first is None:
+            first = (200, timeline(fx_post()))
         if second is None:
-            second = (200, RSS.replace("Koyuki_TeRaz", "Sachi_TeRaz"))
+            second = (200, timeline(fx_post("Sachi_TeRaz")))
         sources = {
-            f"https://nitter.gq/{member['x_username']}/rss": (200, RSS.replace("Koyuki_TeRaz", member["x_username"]))
+            f"https://api.fxtwitter.com/2/profile/{member['x_username']}/statuses?count=20": (
+                200, timeline(fx_post(member["x_username"])),
+            )
             for member in members if member["enabled"]
         }
-        sources.update({MEMBERS_URL: (200, json.dumps(members)), KOYUKI_RSS: first, SACHI_RSS: second})
+        sources.update({MEMBERS_URL: (200, json.dumps(members)), KOYUKI_TIMELINE: first, SACHI_TIMELINE: second})
 
         async def fetch_source(url, **kwargs):
             response = sources[url]
@@ -100,7 +100,7 @@ class MeridianRssWorkerTests(unittest.IsolatedAsyncioTestCase):
         receipt = await self.request("/refresh", "POST", authorized=True)
         self.assertEqual(receipt.status, 201, receipt.body)
         self.assertCountEqual(
-            [call.args[0] for call in self.module.fetch.await_args_list], [MEMBERS_URL, KOYUKI_RSS, SACHI_RSS],
+            [call.args[0] for call in self.module.fetch.await_args_list], [MEMBERS_URL, KOYUKI_TIMELINE, SACHI_TIMELINE],
         )
         self.kv.put.assert_awaited_once()
         key, snapshot = self.kv.put.await_args.args
@@ -111,7 +111,7 @@ class MeridianRssWorkerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([feed["member_id"] for feed in data["feeds"]], ["koyuki_teraz", "sachi_teraz"])
         first = data["feeds"][0]
         self.assertEqual(first["account"], "Koyuki_TeRaz")
-        self.assertEqual(first["source_url"], KOYUKI_RSS)
+        self.assertEqual(first["source_url"], KOYUKI_TIMELINE)
         self.assertEqual(first["posts"], [{
             "post_id": "123",
             "author": "Koyuki_TeRaz",
@@ -140,7 +140,7 @@ class MeridianRssWorkerTests(unittest.IsolatedAsyncioTestCase):
         await self.run_scheduled()
         self.assertEqual(
             [call.args[0] for call in self.module.fetch.await_args_list],
-            [MEMBERS_URL] + [f"https://nitter.gq/{member['x_username']}/rss" for member in enabled],
+            [MEMBERS_URL] + [f"https://api.fxtwitter.com/2/profile/{member['x_username']}/statuses?count=20" for member in enabled],
         )
         self.assertEqual([call.args[0] for call in self.sleep.await_args_list], [1, 1, 1, 1])
         self.kv.put.assert_awaited_once()
@@ -149,28 +149,41 @@ class MeridianRssWorkerTests(unittest.IsolatedAsyncioTestCase):
         data = json.loads(snapshot)
         self.assertEqual([feed["member_id"] for feed in data["feeds"]], [member["id"] for member in enabled])
 
-    async def test_scheduled_refresh_retries_transient_errors_after_first_pass(self):
-        self.set_sources(first=[(429, "rate limited"), (503, "unavailable"), (200, RSS)])
+    async def test_scheduled_refresh_retries_member_before_moving_to_next(self):
+        self.set_sources(first=[(429, "rate limited"), (503, "unavailable"), (200, timeline(fx_post()))])
         await self.run_scheduled()
         self.assertEqual(
             [call.args[0] for call in self.module.fetch.await_args_list],
-            [MEMBERS_URL, KOYUKI_RSS, SACHI_RSS, KOYUKI_RSS, KOYUKI_RSS],
+            [MEMBERS_URL, KOYUKI_TIMELINE, KOYUKI_TIMELINE, KOYUKI_TIMELINE, SACHI_TIMELINE],
         )
-        self.assertEqual([call.args[0] for call in self.sleep.await_args_list], [1, 60, 60])
+        self.assertEqual([call.args[0] for call in self.sleep.await_args_list], [60, 60, 1])
         self.assertEqual(json.loads(self.kv.put.await_args.args[1])["errors"], [])
+
+    async def test_scheduled_refresh_reserves_time_for_later_members_and_snapshot(self):
+        self.set_sources(first=(503, "unavailable"))
+        with patch.object(self.module, "monotonic", side_effect=[0, 800]):
+            await self.run_scheduled()
+        self.assertEqual(
+            [call.args[0] for call in self.module.fetch.await_args_list],
+            [MEMBERS_URL, KOYUKI_TIMELINE, SACHI_TIMELINE],
+        )
+        self.sleep.assert_awaited_once_with(1)
+        data = json.loads(self.kv.put.await_args.args[1])
+        self.assertEqual([feed["member_id"] for feed in data["feeds"]], ["sachi_teraz"])
+        self.assertEqual([error["member_id"] for error in data["errors"]], ["koyuki_teraz"])
 
     async def test_refresh_changes_only_timestamps_for_updated_feeds(self):
         old_time = "2026-12-07T16:00:00+08:00"
         updated_time = "2026-12-07T17:00:00+08:00"
         manual_time = "2026-12-07T17:30:00+08:00"
         self.set_sources()
-        with patch.object(self.module, "datetime") as clock:
+        with patch.object(self.module, "datetime", wraps=datetime) as clock:
             clock.now.side_effect = [datetime.fromisoformat(time) for time in (old_time, updated_time, manual_time)]
             await self.run_scheduled()
             self.kv.get.return_value = self.kv.put.await_args.args[1]
             previous = json.loads(self.kv.get.return_value)
 
-            self.set_sources(first=(200, RSS.replace("週表 &amp; 測試", "週表已更新")))
+            self.set_sources(first=(200, timeline(fx_post(text="週表已更新"))))
             await self.run_scheduled()
             self.kv.get.return_value = self.kv.put.await_args.args[1]
             updated = json.loads(self.kv.get.return_value)
@@ -196,12 +209,17 @@ class MeridianRssWorkerTests(unittest.IsolatedAsyncioTestCase):
         previous["feeds"] = []
         for feed in normalized:
             account = feed["account"]
-            rss = self.module.xmltodict.parse(RSS.replace("Koyuki_TeRaz", account), force_list=("item",))["rss"]
-            rss["channel"]["item"][0]["description"] = {
-                "p": "週表 & 測試", "img": {"@src": "https://pbs.twimg.com/media/schedule.jpg"},
-            }
+            rss = {"channel": {
+                "link": f"https://nitter.gq/{account}",
+                "item": [{
+                    "link": f"https://nitter.gq/{account}/status/123",
+                    "pubDate": "Mon, 07 Dec 2026 08:00:55 GMT",
+                    "dc:creator": f"@{account}",
+                    "description": {"p": "週表 & 測試", "img": {"@src": "https://pbs.twimg.com/media/schedule.jpg"}},
+                }],
+            }}
             previous["feeds"].append({
-                "member_id": feed["member_id"], "account": account, "source_url": feed["source_url"], "rss": rss,
+                "member_id": feed["member_id"], "account": account, "source_url": f"https://nitter.gq/{account}/rss", "rss": rss,
             })
         self.kv.get.return_value = json.dumps(previous)
 
@@ -211,7 +229,9 @@ class MeridianRssWorkerTests(unittest.IsolatedAsyncioTestCase):
 
         data = json.loads(self.kv.put.await_args.args[1])
         self.assertEqual((data["members_total"], data["feeds_total"]), (2, 2))
-        self.assertEqual(data["feeds"], [feed | {"collected_at": previous["collected_at"]} for feed in normalized])
+        expected = [feed | {"collected_at": previous["collected_at"]} for feed in normalized]
+        expected[1]["source_url"] = "https://nitter.gq/Sachi_TeRaz/rss"
+        self.assertEqual(data["feeds"], expected)
         self.sleep.assert_awaited_once_with(1)
         self.assertEqual([(error["account"], error["upstream_status"]) for error in data["errors"]], [
             ("Sachi_TeRaz", 429),
@@ -222,6 +242,11 @@ class MeridianRssWorkerTests(unittest.IsolatedAsyncioTestCase):
         logs = StringIO()
         with redirect_stdout(logs), self.assertRaisesRegex(RuntimeError, "all_feeds_failed"):
             await self.run_scheduled()
+        self.assertEqual(
+            [call.args[0] for call in self.module.fetch.await_args_list],
+            [MEMBERS_URL] + [KOYUKI_TIMELINE] * 3 + [SACHI_TIMELINE] * 3,
+        )
+        self.assertEqual([call.args[0] for call in self.sleep.await_args_list], [60, 60, 1, 60, 60])
         self.assertEqual(json.loads(logs.getvalue()), {
             "event": "scheduled_rss_refresh_failed",
             "error": "all_feeds_failed",
@@ -259,52 +284,51 @@ class MeridianRssWorkerTests(unittest.IsolatedAsyncioTestCase):
         data = json.loads(self.kv.put.await_args.args[1])
         self.assertEqual([feed["member_id"] for feed in data["feeds"]], ["koyuki_teraz"])
         self.assertEqual(data["errors"], [{
-            "member_id": "sachi_teraz", "account": "Sachi_TeRaz", "source_url": SACHI_RSS,
+            "member_id": "sachi_teraz", "account": "Sachi_TeRaz", "source_url": SACHI_TIMELINE,
             "error": "upstream_http_error", "upstream_status": 403,
         }])
 
     async def test_refresh_keeps_only_posts_by_the_feed_account(self):
-        items = """
-          <item><title>RT: 其他作者</title><dc:creator>@Another_Artist</dc:creator></item>
-          <item><title>作者不明</title></item>
-          <item><title>R to @other: 本人回覆</title><dc:creator xml:lang="en"> @koyuki_teraz </dc:creator></item>
-          <item><dc:creator>@Koyuki_TeRaz</dc:creator><link>https://nitter.gq/Other/status/1234</link></item>
-        """
-        self.set_sources(members=MEMBERS[:1], first=(200, RSS.replace("</channel>", items + "</channel>")))
+        body = timeline(
+            fx_post(),
+            fx_post("Other", id="124", reposted_by={"screen_name": "Koyuki_TeRaz"}),
+            fx_post(id="125", replying_to={"screen_name": "Other"}),
+            fx_post("Other", id="126"),
+            fx_post(id="127", created_timestamp=1796630456, quote={"id": "124"}),
+        )
+        self.set_sources(members=MEMBERS[:1], first=(200, body))
         receipt = await self.request("/refresh", "POST", authorized=True)
         self.assertEqual(receipt.status, 201, receipt.body)
         snapshot = json.loads(self.kv.put.await_args.args[1])
         feed = snapshot["feeds"][0]
-        self.assertEqual([post["post_id"] for post in feed["posts"]], ["123"])
+        self.assertEqual([post["post_id"] for post in feed["posts"]], ["127", "123"])
         self.assertEqual(len(feed["warnings"]), 1)
 
-    def test_rss_keeps_latest_twenty_unique_posts(self):
-        original = RSS.split("<item>", 1)[1].split("</item>", 1)[0]
+    def test_timeline_keeps_latest_twenty_unique_posts(self):
         items = [
-            original.replace("123", str(200 + second)).replace("08:00:55", f"08:00:{second:02d}")
+            fx_post(id=str(200 + second), created_timestamp=1796630400 + second)
             for second in range(21)
         ]
-        items[-1] = "<title>Pinned: 週表</title>" + items[-1]
-        items.append(items[-1].replace("Pinned: 週表", "重複貼文"))
-        body = RSS.replace(f"<item>{original}</item>", "".join(f"<item>{item}</item>" for item in items))
+        items[-1]["is_pinned"] = True
+        items.append(items[-1] | {"is_pinned": False})
 
-        feed = self.module.parse_rss(body, "Koyuki_TeRaz")
+        feed = self.module.parse_fxtwitter(timeline(*items), "Koyuki_TeRaz")
         self.assertEqual(feed["items_total"], 22)
         self.assertEqual([post["post_id"] for post in feed["posts"]], [str(post_id) for post_id in range(220, 200, -1)])
         self.assertTrue(feed["posts"][0]["is_pinned"])
 
-    async def test_refresh_extracts_text_and_unique_post_images_before_quote(self):
-        html = (
-            '<p>第一行<br>\n第二行<br/>\n<br>\n第三行</p>'
-            '<video controls><source src="https://video.twimg.com/example.mp4"></video>'
-            '<img src="https://pbs.twimg.com/media/one.jpg">'
-            '<img src="https://pbs.twimg.com/media/two.jpg" />'
-            '<img src="https://pbs.twimg.com/media/one.jpg" />'
-            '<img src="https://pbs.twimg.com/card_img/preview.jpg" />'
-            '<blockquote>引用內容<img src="https://pbs.twimg.com/media/quoted.jpg" /></blockquote>'
+    async def test_refresh_extracts_text_and_unique_post_images_excluding_quote_media(self):
+        original = fx_post(
+            text="第一行\n第二行\n\n第三行",
+            media={"photos": [
+                {"url": "https://pbs.twimg.com/media/one.jpg"},
+                {"url": "https://pbs.twimg.com/media/two.jpg"},
+                {"url": "https://pbs.twimg.com/media/one.jpg"},
+                {"url": "https://pbs.twimg.com/card_img/preview.jpg"},
+            ]},
+            quote=fx_post("Other", media={"photos": [{"url": "https://pbs.twimg.com/media/quoted.jpg"}]}),
         )
-        body = RSS.replace('<p>週表 &amp; 測試</p><img src="https://pbs.twimg.com/media/schedule.jpg" />', html)
-        self.set_sources(members=MEMBERS[:1], first=(200, body))
+        self.set_sources(members=MEMBERS[:1], first=(200, timeline(original)))
         receipt = await self.request("/refresh", "POST", authorized=True)
         self.assertEqual(receipt.status, 201, receipt.body)
         snapshot = json.loads(self.kv.put.await_args.args[1])
@@ -316,9 +340,10 @@ class MeridianRssWorkerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_all_feeds_failing_preserves_the_previous_snapshot(self):
         for body, status, expected in [
-            ("<html>challenge</html>", 200, "invalid_rss"),
-            (RSS.replace("Koyuki_TeRaz", "Other"), 200, "invalid_rss"),
-            ("<!DOCTYPE rss>" + RSS.split("?>", 1)[1], 200, "invalid_rss"),
+            ("<html>challenge</html>", 200, "invalid_fxtwitter_response"),
+            (timeline(fx_post("Other")), 200, "invalid_fxtwitter_response"),
+            (timeline(code=403), 200, "invalid_fxtwitter_response"),
+            ('{"code":200}', 200, "invalid_fxtwitter_response"),
             ("blocked by source", 403, "upstream_http_error"),
             (OSError("private exception details"), 200, "upstream_fetch_failed"),
         ]:
