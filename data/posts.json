@@ -905,5 +905,16 @@
     "type": "weekly_schedule",
     "status": "processed",
     "media": []
+  },
+  {
+    "source": "x",
+    "post_id": "csv-fef410320abb0fff90c8f5d7392e0ad4465a88b4491cd0658fcc73f6110c271f",
+    "member_id": "miri_aetris",
+    "source_url": "https://x.com/Miri_Aetris/status/2137888608485093621",
+    "published_at": "2026-12-30T06:27:15+08:00",
+    "processed_at": "2026-12-29T23:33:48+00:00",
+    "type": "day_off",
+    "status": "processed",
+    "media": []
   }
 ]

@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-29T01:51:17+00:00",
+  "updated_at": "2026-12-29T23:33:48+00:00",
   "events": [
     {
       "member_id": "miri_aetris",
@@ -7082,6 +7082,23 @@
       "updated_at": "2026-12-27T20:54:14+00:00"
     },
     {
+      "id": "miri_aetris_20261228_01",
+      "timezone": "Asia/Taipei",
+      "url": null,
+      "origin": "day_off",
+      "confidence": 0.7,
+      "created_at": "2026-12-30T06:27:15+08:00",
+      "member_id": "miri_aetris",
+      "date": "2026-12-28",
+      "time": null,
+      "title": "目前璃線中！",
+      "platform": "none",
+      "status": "day_off",
+      "source_post_id": "csv-fef410320abb0fff90c8f5d7392e0ad4465a88b4491cd0658fcc73f6110c271f",
+      "source_url": "https://x.com/Miri_Aetris/status/2137888608485093621",
+      "updated_at": "2026-12-29T23:33:48+00:00"
+    },
+    {
       "id": "mizukivtubertw_20261228_01",
       "timezone": "Asia/Taipei",
       "url": null,
@@ -7199,6 +7216,23 @@
       "source_post_id": "csv-b13bb918adc177924937d29b98cd0f0b9fcafb13ce83e5b4f727898bac8f6a9a",
       "source_url": "https://x.com/iruni_ianvs/status/2137500821529174084",
       "updated_at": "2026-12-29T01:51:17+00:00"
+    },
+    {
+      "id": "miri_aetris_20261229_01",
+      "timezone": "Asia/Taipei",
+      "url": null,
+      "origin": "day_off",
+      "confidence": 0.7,
+      "created_at": "2026-12-30T06:27:15+08:00",
+      "member_id": "miri_aetris",
+      "date": "2026-12-29",
+      "time": null,
+      "title": "目前璃線中！",
+      "platform": "none",
+      "status": "day_off",
+      "source_post_id": "csv-fef410320abb0fff90c8f5d7392e0ad4465a88b4491cd0658fcc73f6110c271f",
+      "source_url": "https://x.com/Miri_Aetris/status/2137888608485093621",
+      "updated_at": "2026-12-29T23:33:48+00:00"
     },
     {
       "id": "mizukivtubertw_20261229_01",
@@ -7337,6 +7371,23 @@
       "updated_at": "2026-12-29T01:51:17+00:00"
     },
     {
+      "id": "miri_aetris_20261230_01",
+      "timezone": "Asia/Taipei",
+      "url": null,
+      "origin": "weekly_schedule",
+      "confidence": 0.7,
+      "created_at": "2026-12-30T06:27:15+08:00",
+      "member_id": "miri_aetris",
+      "date": "2026-12-30",
+      "time": null,
+      "title": "可能或許maybe應該會突發",
+      "platform": "unknown",
+      "status": "tbd",
+      "source_post_id": "csv-fef410320abb0fff90c8f5d7392e0ad4465a88b4491cd0658fcc73f6110c271f",
+      "source_url": "https://x.com/Miri_Aetris/status/2137888608485093621",
+      "updated_at": "2026-12-29T23:33:48+00:00"
+    },
+    {
       "id": "mizukivtubertw_20261230_01",
       "timezone": "Asia/Taipei",
       "url": null,
@@ -7437,6 +7488,23 @@
       "source_post_id": "csv-2ca30569df6e3e607e315db8c38fcfb6780dea4673c3c5f8a2cbd8d78be6d4ba",
       "source_url": "https://x.com/Kirali_Neon/status/2137252438201778230",
       "updated_at": "2026-12-27T20:54:14+00:00"
+    },
+    {
+      "id": "miri_aetris_20261231_01",
+      "timezone": "Asia/Taipei",
+      "url": null,
+      "origin": "weekly_schedule",
+      "confidence": 0.7,
+      "created_at": "2026-12-30T06:27:15+08:00",
+      "member_id": "miri_aetris",
+      "date": "2026-12-31",
+      "time": "23:00",
+      "title": "新年快樂｜跟藻球們一起 Happy New Year！",
+      "platform": "youtube",
+      "status": "scheduled",
+      "source_post_id": "csv-fef410320abb0fff90c8f5d7392e0ad4465a88b4491cd0658fcc73f6110c271f",
+      "source_url": "https://x.com/Miri_Aetris/status/2137888608485093621",
+      "updated_at": "2026-12-29T23:33:48+00:00"
     },
     {
       "id": "998rrr__20261231_01",
@@ -7556,6 +7624,23 @@
       "source_post_id": "csv-aea77d159ef2a90727930f2ca10ac8e24b3e8ed1adc95c2592e3934d10895729",
       "source_url": "https://x.com/Ichii_Aetris/status/2137236664724730128",
       "updated_at": "2026-12-27T20:54:14+00:00"
+    },
+    {
+      "id": "miri_aetris_20270101_01",
+      "timezone": "Asia/Taipei",
+      "url": null,
+      "origin": "weekly_schedule",
+      "confidence": 0.7,
+      "created_at": "2026-12-30T06:27:15+08:00",
+      "member_id": "miri_aetris",
+      "date": "2027-01-01",
+      "time": "21:00",
+      "title": "特戰英豪｜新年新希望但先不要貼春聯…",
+      "platform": "twitch",
+      "status": "scheduled",
+      "source_post_id": "csv-fef410320abb0fff90c8f5d7392e0ad4465a88b4491cd0658fcc73f6110c271f",
+      "source_url": "https://x.com/Miri_Aetris/status/2137888608485093621",
+      "updated_at": "2026-12-29T23:33:48+00:00"
     },
     {
       "id": "hitomi_teraz_20270101_01",
@@ -7711,6 +7796,23 @@
       "updated_at": "2026-12-29T01:51:17+00:00"
     },
     {
+      "id": "miri_aetris_20270102_01",
+      "timezone": "Asia/Taipei",
+      "url": null,
+      "origin": "weekly_schedule",
+      "confidence": 0.7,
+      "created_at": "2026-12-30T06:27:15+08:00",
+      "member_id": "miri_aetris",
+      "date": "2027-01-02",
+      "time": "21:00",
+      "title": "遊戲沉癮｜詐騙時間！！",
+      "platform": "twitch",
+      "status": "scheduled",
+      "source_post_id": "csv-fef410320abb0fff90c8f5d7392e0ad4465a88b4491cd0658fcc73f6110c271f",
+      "source_url": "https://x.com/Miri_Aetris/status/2137888608485093621",
+      "updated_at": "2026-12-29T23:33:48+00:00"
+    },
+    {
       "id": "998rrr__20270102_01",
       "timezone": "Asia/Taipei",
       "url": null,
@@ -7777,6 +7879,23 @@
       "source_post_id": "csv-2ca30569df6e3e607e315db8c38fcfb6780dea4673c3c5f8a2cbd8d78be6d4ba",
       "source_url": "https://x.com/Kirali_Neon/status/2137252438201778230",
       "updated_at": "2026-12-27T20:54:14+00:00"
+    },
+    {
+      "id": "miri_aetris_20270103_01",
+      "timezone": "Asia/Taipei",
+      "url": null,
+      "origin": "weekly_schedule",
+      "confidence": 0.7,
+      "created_at": "2026-12-30T06:27:15+08:00",
+      "member_id": "miri_aetris",
+      "date": "2027-01-03",
+      "time": "19:00",
+      "title": "歌回｜感覺好久沒歌回ㄌ！",
+      "platform": "youtube",
+      "status": "scheduled",
+      "source_post_id": "csv-fef410320abb0fff90c8f5d7392e0ad4465a88b4491cd0658fcc73f6110c271f",
+      "source_url": "https://x.com/Miri_Aetris/status/2137888608485093621",
+      "updated_at": "2026-12-29T23:33:48+00:00"
     },
     {
       "id": "998rrr__20270103_01",
