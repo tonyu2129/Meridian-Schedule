@@ -916,5 +916,16 @@
     "type": "day_off",
     "status": "processed",
     "media": []
+  },
+  {
+    "source": "x",
+    "post_id": "csv-72b1301b78ef8c5c9e90e9e1b4b056d47a2a6218a04dccd692abec62198084c0",
+    "member_id": "hiyori_teraz",
+    "source_url": "https://x.com/Hiyori_TeRaz/status/2138189479496323530",
+    "published_at": "2026-12-30T18:28:55+08:00",
+    "processed_at": "2026-12-30T14:25:51+00:00",
+    "type": "weekly_schedule",
+    "status": "processed",
+    "media": []
   }
 ]

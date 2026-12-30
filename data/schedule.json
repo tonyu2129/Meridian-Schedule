@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-29T23:33:48+00:00",
+  "updated_at": "2026-12-30T14:25:51+00:00",
   "events": [
     {
       "member_id": "miri_aetris",
@@ -7913,6 +7913,23 @@
       "source_post_id": "csv-83f342565f4df997b6f47e854f8b4e720542695ab13669acd6216ef9b733f769",
       "source_url": "https://x.com/998rrr_/status/2137219067320951169",
       "updated_at": "2026-12-27T20:54:14+00:00"
+    },
+    {
+      "id": "hiyori_teraz_20270103_01",
+      "timezone": "Asia/Taipei",
+      "url": null,
+      "origin": "weekly_schedule",
+      "confidence": 0.7,
+      "created_at": "2026-12-30T18:28:55+08:00",
+      "member_id": "hiyori_teraz",
+      "date": "2027-01-03",
+      "time": "20:00",
+      "title": "聖誕節拍立得",
+      "platform": "youtube",
+      "status": "scheduled",
+      "source_post_id": "csv-72b1301b78ef8c5c9e90e9e1b4b056d47a2a6218a04dccd692abec62198084c0",
+      "source_url": "https://x.com/Hiyori_TeRaz/status/2138189479496323530",
+      "updated_at": "2026-12-30T14:25:51+00:00"
     },
     {
       "id": "itsuki_ianvs_20270103_01",

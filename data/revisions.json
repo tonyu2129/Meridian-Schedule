@@ -17110,5 +17110,28 @@
       "source_url": "https://x.com/Miri_Aetris/status/2137888608485093621",
       "updated_at": "2026-12-29T23:33:48+00:00"
     }
+  },
+  {
+    "event_id": "hiyori_teraz_20270103_01",
+    "timestamp": "2026-12-30T14:25:51+00:00",
+    "source_post_id": "csv-72b1301b78ef8c5c9e90e9e1b4b056d47a2a6218a04dccd692abec62198084c0",
+    "before": null,
+    "after": {
+      "id": "hiyori_teraz_20270103_01",
+      "timezone": "Asia/Taipei",
+      "url": null,
+      "origin": "weekly_schedule",
+      "confidence": 0.7,
+      "created_at": "2026-12-30T18:28:55+08:00",
+      "member_id": "hiyori_teraz",
+      "date": "2027-01-03",
+      "time": "20:00",
+      "title": "聖誕節拍立得",
+      "platform": "youtube",
+      "status": "scheduled",
+      "source_post_id": "csv-72b1301b78ef8c5c9e90e9e1b4b056d47a2a6218a04dccd692abec62198084c0",
+      "source_url": "https://x.com/Hiyori_TeRaz/status/2138189479496323530",
+      "updated_at": "2026-12-30T14:25:51+00:00"
+    }
   }
 ]
