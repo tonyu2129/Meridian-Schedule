@@ -938,5 +938,16 @@
     "type": "weekly_schedule",
     "status": "processed",
     "media": []
+  },
+  {
+    "source": "x",
+    "post_id": "csv-5233c9d738188508fd482f12c438297b83d183249fcc1fb7497397eaca00c834",
+    "member_id": "yuzumi_neon",
+    "source_url": "https://x.com/Yuzumi_Neon/status/2138817368122081715",
+    "published_at": "2027-01-01T18:27:33+08:00",
+    "processed_at": "2027-01-01T16:41:33+00:00",
+    "type": "weekly_schedule",
+    "status": "processed",
+    "media": []
   }
 ]

@@ -17156,5 +17156,166 @@
       "source_url": "https://x.com/Reirei_Neon/status/2138628661570121971",
       "updated_at": "2027-01-01T00:30:24+00:00"
     }
+  },
+  {
+    "event_id": "yuzumi_neon_20261228_01",
+    "timestamp": "2027-01-01T16:41:33+00:00",
+    "source_post_id": "csv-5233c9d738188508fd482f12c438297b83d183249fcc1fb7497397eaca00c834",
+    "before": null,
+    "after": {
+      "id": "yuzumi_neon_20261228_01",
+      "timezone": "Asia/Taipei",
+      "url": null,
+      "origin": "weekly_schedule",
+      "confidence": 0.7,
+      "created_at": "2027-01-01T18:27:33+08:00",
+      "member_id": "yuzumi_neon",
+      "date": "2026-12-28",
+      "time": "20:30",
+      "title": "阿莓約畫畫",
+      "platform": "twitch",
+      "status": "scheduled",
+      "source_post_id": "csv-5233c9d738188508fd482f12c438297b83d183249fcc1fb7497397eaca00c834",
+      "source_url": "https://x.com/Yuzumi_Neon/status/2138817368122081715",
+      "updated_at": "2027-01-01T16:41:33+00:00"
+    }
+  },
+  {
+    "event_id": "yuzumi_neon_20261229_01",
+    "timestamp": "2027-01-01T16:41:33+00:00",
+    "source_post_id": "csv-5233c9d738188508fd482f12c438297b83d183249fcc1fb7497397eaca00c834",
+    "before": null,
+    "after": {
+      "id": "yuzumi_neon_20261229_01",
+      "timezone": "Asia/Taipei",
+      "url": null,
+      "origin": "day_off",
+      "confidence": 0.7,
+      "created_at": "2027-01-01T18:27:33+08:00",
+      "member_id": "yuzumi_neon",
+      "date": "2026-12-29",
+      "time": null,
+      "title": "休息",
+      "platform": "none",
+      "status": "day_off",
+      "source_post_id": "csv-5233c9d738188508fd482f12c438297b83d183249fcc1fb7497397eaca00c834",
+      "source_url": "https://x.com/Yuzumi_Neon/status/2138817368122081715",
+      "updated_at": "2027-01-01T16:41:33+00:00"
+    }
+  },
+  {
+    "event_id": "yuzumi_neon_20261230_01",
+    "timestamp": "2027-01-01T16:41:33+00:00",
+    "source_post_id": "csv-5233c9d738188508fd482f12c438297b83d183249fcc1fb7497397eaca00c834",
+    "before": null,
+    "after": {
+      "id": "yuzumi_neon_20261230_01",
+      "timezone": "Asia/Taipei",
+      "url": null,
+      "origin": "day_off",
+      "confidence": 0.7,
+      "created_at": "2027-01-01T18:27:33+08:00",
+      "member_id": "yuzumi_neon",
+      "date": "2026-12-30",
+      "time": null,
+      "title": "休息",
+      "platform": "none",
+      "status": "day_off",
+      "source_post_id": "csv-5233c9d738188508fd482f12c438297b83d183249fcc1fb7497397eaca00c834",
+      "source_url": "https://x.com/Yuzumi_Neon/status/2138817368122081715",
+      "updated_at": "2027-01-01T16:41:33+00:00"
+    }
+  },
+  {
+    "event_id": "yuzumi_neon_20261231_01",
+    "timestamp": "2027-01-01T16:41:33+00:00",
+    "source_post_id": "csv-5233c9d738188508fd482f12c438297b83d183249fcc1fb7497397eaca00c834",
+    "before": null,
+    "after": {
+      "id": "yuzumi_neon_20261231_01",
+      "timezone": "Asia/Taipei",
+      "url": null,
+      "origin": "weekly_schedule",
+      "confidence": 0.7,
+      "created_at": "2027-01-01T18:27:33+08:00",
+      "member_id": "yuzumi_neon",
+      "date": "2026-12-31",
+      "time": null,
+      "title": "突發一起跨年",
+      "platform": "twitch",
+      "status": "tbd",
+      "source_post_id": "csv-5233c9d738188508fd482f12c438297b83d183249fcc1fb7497397eaca00c834",
+      "source_url": "https://x.com/Yuzumi_Neon/status/2138817368122081715",
+      "updated_at": "2027-01-01T16:41:33+00:00"
+    }
+  },
+  {
+    "event_id": "yuzumi_neon_20270101_01",
+    "timestamp": "2027-01-01T16:41:33+00:00",
+    "source_post_id": "csv-5233c9d738188508fd482f12c438297b83d183249fcc1fb7497397eaca00c834",
+    "before": null,
+    "after": {
+      "id": "yuzumi_neon_20270101_01",
+      "timezone": "Asia/Taipei",
+      "url": null,
+      "origin": "weekly_schedule",
+      "confidence": 0.7,
+      "created_at": "2027-01-01T18:27:33+08:00",
+      "member_id": "yuzumi_neon",
+      "date": "2027-01-01",
+      "time": "10:00",
+      "title": "2027周表升旗典禮",
+      "platform": "youtube",
+      "status": "scheduled",
+      "source_post_id": "csv-5233c9d738188508fd482f12c438297b83d183249fcc1fb7497397eaca00c834",
+      "source_url": "https://x.com/Yuzumi_Neon/status/2138817368122081715",
+      "updated_at": "2027-01-01T16:41:33+00:00"
+    }
+  },
+  {
+    "event_id": "yuzumi_neon_20270102_01",
+    "timestamp": "2027-01-01T16:41:33+00:00",
+    "source_post_id": "csv-5233c9d738188508fd482f12c438297b83d183249fcc1fb7497397eaca00c834",
+    "before": null,
+    "after": {
+      "id": "yuzumi_neon_20270102_01",
+      "timezone": "Asia/Taipei",
+      "url": null,
+      "origin": "day_off",
+      "confidence": 0.7,
+      "created_at": "2027-01-01T18:27:33+08:00",
+      "member_id": "yuzumi_neon",
+      "date": "2027-01-02",
+      "time": null,
+      "title": "休息",
+      "platform": "none",
+      "status": "day_off",
+      "source_post_id": "csv-5233c9d738188508fd482f12c438297b83d183249fcc1fb7497397eaca00c834",
+      "source_url": "https://x.com/Yuzumi_Neon/status/2138817368122081715",
+      "updated_at": "2027-01-01T16:41:33+00:00"
+    }
+  },
+  {
+    "event_id": "yuzumi_neon_20270103_01",
+    "timestamp": "2027-01-01T16:41:33+00:00",
+    "source_post_id": "csv-5233c9d738188508fd482f12c438297b83d183249fcc1fb7497397eaca00c834",
+    "before": null,
+    "after": {
+      "id": "yuzumi_neon_20270103_01",
+      "timezone": "Asia/Taipei",
+      "url": null,
+      "origin": "weekly_schedule",
+      "confidence": 0.7,
+      "created_at": "2027-01-01T18:27:33+08:00",
+      "member_id": "yuzumi_neon",
+      "date": "2027-01-03",
+      "time": "10:00",
+      "title": "早橙電台",
+      "platform": "youtube",
+      "status": "scheduled",
+      "source_post_id": "csv-5233c9d738188508fd482f12c438297b83d183249fcc1fb7497397eaca00c834",
+      "source_url": "https://x.com/Yuzumi_Neon/status/2138817368122081715",
+      "updated_at": "2027-01-01T16:41:33+00:00"
+    }
   }
 ]
