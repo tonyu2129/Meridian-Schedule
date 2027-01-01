@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-30T14:25:51+00:00",
+  "updated_at": "2027-01-01T00:30:24+00:00",
   "events": [
     {
       "member_id": "miri_aetris",
@@ -7471,6 +7471,23 @@
       "source_post_id": "csv-d9311c322398e7882e54229c8d07e604b753a2bee5b73c0a417ee63b3370ec3d",
       "source_url": "https://x.com/Reirei_Neon/status/2137296212332265498",
       "updated_at": "2026-12-28T17:44:29+00:00"
+    },
+    {
+      "id": "reirei_neon_20261231_02",
+      "timezone": "Asia/Taipei",
+      "url": null,
+      "origin": "weekly_schedule",
+      "confidence": 0.7,
+      "created_at": "2027-01-01T06:27:52+08:00",
+      "member_id": "reirei_neon",
+      "date": "2026-12-31",
+      "time": "21:40",
+      "title": "跨年派對｜阿毛私廚趴 ft. 祈、玥、煦",
+      "platform": "youtube",
+      "status": "scheduled",
+      "source_post_id": "csv-2dc0a8451c0e6c07caf00fbb30896e46f1295fe1115505ef5c4c8ce717d33940",
+      "source_url": "https://x.com/Reirei_Neon/status/2138628661570121971",
+      "updated_at": "2027-01-01T00:30:24+00:00"
     },
     {
       "id": "kirali_neon_20261231_01",

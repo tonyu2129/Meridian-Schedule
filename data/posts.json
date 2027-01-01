@@ -927,5 +927,16 @@
     "type": "weekly_schedule",
     "status": "processed",
     "media": []
+  },
+  {
+    "source": "x",
+    "post_id": "csv-2dc0a8451c0e6c07caf00fbb30896e46f1295fe1115505ef5c4c8ce717d33940",
+    "member_id": "reirei_neon",
+    "source_url": "https://x.com/Reirei_Neon/status/2138628661570121971",
+    "published_at": "2027-01-01T06:27:52+08:00",
+    "processed_at": "2027-01-01T00:30:24+00:00",
+    "type": "weekly_schedule",
+    "status": "processed",
+    "media": []
   }
 ]
